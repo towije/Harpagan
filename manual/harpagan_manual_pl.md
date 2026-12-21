@@ -1,5 +1,7 @@
 # Harpagan v1 — instrukcja
 
+[English](harpagan_manual_en.md) | **Polski**
+
 ![Okno Harpagana](gui.png)
 
 ## Wstęp
