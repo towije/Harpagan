@@ -11,10 +11,11 @@ namespace
     constexpr int C = 60, E = 64, G = 67;
     constexpr long long kStep = 6000; // 1/16 przy 120 BPM i 48 kHz
 
-    std::vector<Note> play (ArpParams p, std::vector<AbsEvent> in, long long total, Host host = {})
+    std::vector<Note> play (ArpParams p, std::vector<AbsEvent> in, long long total, Host host = {}, Pattern pat = {})
     {
         Arpeggiator arp;
         arp.setParams (p);
+        arp.setPattern (pat);
         return toNotes (host.run (arp, std::move (in), total));
     }
 
@@ -162,8 +163,9 @@ TEST_CASE ("LEN: domyślnie lista nut leci dalej, z resetem wraca na początek")
     auto notes = play (p, chord (0, 4 * kStep, { C, E, G }), 5 * kStep);
     CHECK (pitches (notes) == V { C, E, G, C });
 
-    p.resetNotesOnPatternEnd = true;
-    notes = play (p, chord (0, 4 * kStep, { C, E, G }), 5 * kStep);
+    Pattern pat;
+    pat.lane (Lane::Order).resetOnPatternReset = true;
+    notes = play (p, chord (0, 4 * kStep, { C, E, G }), 5 * kStep, {}, pat);
     CHECK (pitches (notes) == V { C, E, C, E });
 }
 
@@ -297,4 +299,69 @@ TEST_CASE ("Zdarzenia nie-nutowe przechodzą, All Notes Off czyści stan")
     CHECK (out[0].isNoteOff());
     CHECK (out[1].isAllNotesOff());
     CHECK (! arp.isRunning());
+}
+
+// ─── Note release ────────────────────────────────────────────────────────────
+
+namespace
+{
+    // dwa akordy legato: koniec pierwszego i początek drugiego w tej samej próbce
+    std::vector<AbsEvent> legatoChords (long long change, long long end)
+    {
+        return { on (0, C), on (0, E), off (change, C), off (change, E),
+                 on (change, C + 2), on (change, E + 2), off (end, C + 2), off (end, E + 2) };
+    }
+}
+
+TEST_CASE ("Note release: zmiana akordu legato nie restartuje patternu")
+{
+    Arpeggiator arp;
+    ArpParams p;
+    p.steps = 6;
+    arp.setParams (p);
+
+    std::vector<int> steps;
+    Host h;
+    h.blockSize = int (kStep);
+    auto in = legatoChords (3 * kStep, 9 * kStep);
+    std::vector<MidiEvent> out;
+    std::size_t next = 0;
+    for (int i = 0; i < 9; ++i)
+    {
+        std::vector<MidiEvent> block;
+        while (next < in.size() && in[next].sample < (i + 1) * kStep)
+        {
+            auto e = in[next].event;
+            e.sample = int (in[next].sample - i * kStep);
+            block.push_back (e);
+            ++next;
+        }
+        arp.process ({ 48000.0, int (kStep), 120.0, true, i * 0.25 }, block.data(), block.size(), out);
+        steps.push_back (arp.getPlayedPatternStep() + 1);
+    }
+    CHECK (steps == V { 1, 2, 3, 4, 5, 6, 1, 2, 3 });
+}
+
+TEST_CASE ("Note release wyłączone: każde puszczenie restartuje pattern")
+{
+    ArpParams p;
+    p.noteRelease = false;
+    auto notes = play (p, legatoChords (3 * kStep, 6 * kStep), 7 * kStep);
+    // po zmianie akordu lista nut zaczyna od początku (dolna nuta)
+    CHECK (pitches (notes) == V { C, E, C, C + 2, E + 2, C + 2 });
+
+    p.noteRelease = true;
+    notes = play (p, legatoChords (3 * kStep, 6 * kStep), 7 * kStep);
+    // pozycja na liście nut idzie dalej
+    CHECK (pitches (notes) == V { C, E, C, E + 2, C + 2, E + 2 });
+}
+
+TEST_CASE ("Note release: klawisz po następnym kroku startuje pattern od nowa")
+{
+    std::vector<AbsEvent> in { on (0, C), off (2 * kStep - 10, C), on (3 * kStep + 100, E), off (5 * kStep, E) };
+    Arpeggiator arp;
+    auto ev = Host {}.run (arp, in, 6 * kStep);
+    auto notes = toNotes (ev);
+    // C na krokach 0,1; krok 2 bez klawiszy kończy grace; E zaczyna od razu (spóźnienie 100 próbek)
+    CHECK (onsets (notes) == std::vector<long long> { 0, kStep, 3 * kStep + 100, 4 * kStep });
 }

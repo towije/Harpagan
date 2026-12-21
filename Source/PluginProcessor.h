@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PatternStore.h"
 #include "engine/Arpeggiator.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -36,6 +37,16 @@ public:
     void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
+    PatternStore& getPatternStore() noexcept { return patternStore; }
+
+    // Pozycja odtwarzania publikowana przez wątek audio dla GUI.
+    struct Playback
+    {
+        std::atomic<bool> running { false };
+        std::atomic<int> patternStep { 0 };
+        std::array<std::atomic<int>, harpagan::kNumLanes> lanePos {};
+    };
+    const Playback& getPlayback() const noexcept { return playback; }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -53,8 +64,13 @@ private:
         juce::AudioParameterInt* transpose {};
         juce::AudioParameterChoice* playOrder {};
         juce::AudioParameterBool* resetOnNewNote {};
-        juce::AudioParameterBool* resetNotesOnPatternEnd {};
+        juce::AudioParameterBool* noteRelease {};
     } params;
+
+    PatternStore patternStore;
+    harpagan::Pattern audioPattern;
+    std::uint32_t seenPatternVersion = 0;
+    Playback playback;
 
     harpagan::Arpeggiator arp;
     std::vector<harpagan::MidiEvent> inEvents, outEvents;

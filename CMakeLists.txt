@@ -19,7 +19,7 @@ target_compile_options(harpagan_engine PRIVATE -Wall -Wextra -Wpedantic -Wconver
 
 if(HARPAGAN_BUILD_TESTS)
     add_subdirectory(libs/Catch2 EXCLUDE_FROM_ALL)
-    add_executable(harpagan_tests tests/ArpeggiatorTests.cpp)
+    add_executable(harpagan_tests tests/ArpeggiatorTests.cpp tests/LaneTests.cpp)
     target_include_directories(harpagan_tests PRIVATE tests)
     target_link_libraries(harpagan_tests PRIVATE harpagan_engine Catch2::Catch2WithMain)
     enable_testing()
@@ -50,7 +50,10 @@ clap_juce_extensions_plugin(TARGET Harpagan
     CLAP_FEATURES note-effect utility)
 
 target_sources(Harpagan PRIVATE
-    Source/PluginProcessor.cpp)
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/PatternStore.cpp
+    Source/ui/PatternView.cpp)
 
 target_compile_definitions(Harpagan PUBLIC
     JUCE_WEB_BROWSER=0
@@ -65,3 +68,8 @@ target_link_libraries(Harpagan
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# ── Narzędzie: zrzut edytora do PNG (cmake --build build --target harpagan_snapshot) ──
+add_executable(harpagan_snapshot EXCLUDE_FROM_ALL tools/Snapshot.cpp)
+target_link_libraries(harpagan_snapshot PRIVATE Harpagan)
+target_include_directories(harpagan_snapshot PRIVATE libs/JUCE/modules)

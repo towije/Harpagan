@@ -21,12 +21,31 @@ Arpeggiator MIDI dla REAPER, wzorowany na fragmencie funkcjonalności Kirnu Crea
 - Akord do 30 ms (max ½ kroku) po kroku siatki startuje od razu; później — czeka na następny krok.
 - Wszystkie nuty z tej samej próbki są zbierane przed odpaleniem kroku (akord z itemu MIDI startuje kompletny).
 - Indeks listy nut zeruje się po puszczeniu wszystkich klawiszy; przy zmianie akordu bez puszczania pozycja jest zachowana.
+- Note release (domyślnie wł., jak opcja w Cream): po puszczeniu wszystkich klawiszy restart patternu dopiero,
+  gdy do następnego kroku nie przyjdzie nowa nuta — zmiana akordu legato (off/on w tej samej chwili) nie restartuje.
 - Reset on new note: każda nowa nuta restartuje pattern i listę nut.
-- Reset notes on pattern end (odpowiednik „Reset on ptn reset” na zakładce ORDER): po LEN krokach lista nut od początku.
+- „Reset on pattern reset” na zakładce ORDER: po LEN krokach lista nut od początku (domyślnie wyłączone).
 - GATE −100..100 → długość nuty 50–150% kroku; SWING 0..100 → opóźnienie 0–50% kroku.
 - Oktawy w górę; Hi-Lo i Reversed to odwrócone Lo-Hi i As Played (razem z oktawami).
 - Velocity = velocity nuty wejściowej; kanał = kanał nuty wejściowej.
 - Skok/pętla transportu i stop → natychmiastowe note-off dla granych nut. CC 120/123 czyści też trzymane nuty.
+
+## Założenia ścieżek kroków (do weryfikacji z Cream DEMO)
+
+- Każda ścieżka: wł./wył., własna pętla (domyślnie = długość patternu), kierunek (Up, Down, Up alt, Down alt),
+  reset przy restarcie patternu (domyślnie wł., poza ORDER). Wyłączony krok lub ścieżka = wartość domyślna.
+- ORDER: wartości Off / Next (domyślna) / Prev / 1st / Last / Hi / Low / Rnd. LOOP DIR ścieżki ORDER
+  steruje kierunkiem po liście nut (Up/Down/Up-Down). Off — cisza, lista stoi. Wyłączony krok — cisza, lista idzie dalej.
+  1st/Last/Hi/Low/Rnd/Prev nie przesuwają listy.
+- LENGTH 1–16 × RATE (tylko długość nuty, nie odstęp kroków).
+- GATE (ścieżka) −100..+100 % długości; nadpisuje globalne GATE; ścieżka domyślnie wyłączona.
+- ACCENT 0–100, 50 = neutralnie, mnożnik velocity 0–2; gdy najmocniejszy akcent przekroczyłby 127, wszystkie nuty
+  są proporcjonalnie ściszane.
+- TRANSP −24..+24, sumuje się z globalnym TRANSPOSE.
+- DIV 1–8: krok dzielony na N powtórzeń tej samej nuty.
+- SHIFT −50..+50 % kroku (także do tyłu); kroki nie cofają się przed poprzedni krok.
+- SEQ: 8 rzędów = nuty listy (z oktawami) od najniższej; zaznaczone grają razem; pusta kolumna = zwykłe ORDER.
+- Pattern (ścieżki) zapisywany w stanie wtyczki, nie jako parametry hosta.
 
 ## Etapy
 

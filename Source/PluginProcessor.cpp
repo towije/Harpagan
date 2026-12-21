@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 
 namespace
 {
@@ -12,7 +13,7 @@ namespace
         const juce::ParameterID transpose { "transpose", 1 };
         const juce::ParameterID playOrder { "playOrder", 1 };
         const juce::ParameterID resetOnNewNote { "resetOnNewNote", 1 };
-        const juce::ParameterID resetNotesOnPatternEnd { "resetNotesOnPatternEnd", 1 };
+        const juce::ParameterID noteRelease { "noteRelease", 1 };
     }
 
     template <typename T>
@@ -41,7 +42,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HarpaganProcessor::createLay
     layout.add (std::make_unique<AudioParameterChoice> (id::playOrder, "Play Order",
                                                         StringArray { "Lo-Hi", "Hi-Lo", "As Played", "Reversed" }, 0));
     layout.add (std::make_unique<AudioParameterBool> (id::resetOnNewNote, "Reset On New Note", false));
-    layout.add (std::make_unique<AudioParameterBool> (id::resetNotesOnPatternEnd, "Reset Notes On Pattern End", false));
+    layout.add (std::make_unique<AudioParameterBool> (id::noteRelease, "Note Release", true));
     return layout;
 }
 
@@ -57,7 +58,7 @@ HarpaganProcessor::HarpaganProcessor()
     params.transpose = getParam<juce::AudioParameterInt> (state, id::transpose);
     params.playOrder = getParam<juce::AudioParameterChoice> (state, id::playOrder);
     params.resetOnNewNote = getParam<juce::AudioParameterBool> (state, id::resetOnNewNote);
-    params.resetNotesOnPatternEnd = getParam<juce::AudioParameterBool> (state, id::resetNotesOnPatternEnd);
+    params.noteRelease = getParam<juce::AudioParameterBool> (state, id::noteRelease);
 }
 
 void HarpaganProcessor::prepareToPlay (double, int samplesPerBlock)
@@ -79,7 +80,7 @@ harpagan::ArpParams HarpaganProcessor::readParams() const
     p.transpose = params.transpose->get();
     p.playOrder = static_cast<harpagan::PlayOrder> (params.playOrder->getIndex());
     p.resetOnNewNote = params.resetOnNewNote->get();
-    p.resetNotesOnPatternEnd = params.resetNotesOnPatternEnd->get();
+    p.noteRelease = params.noteRelease->get();
     return p;
 }
 
@@ -123,8 +124,16 @@ void HarpaganProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
     }
 
     arp.setParams (readParams());
+    if (patternStore.tryCopyIfChanged (audioPattern, seenPatternVersion))
+        arp.setPattern (audioPattern);
     if (info.numSamples > 0)
         arp.process (info, inEvents.data(), inEvents.size(), outEvents);
+
+    // pozycja dla GUI
+    playback.running.store (arp.isRunning(), std::memory_order_relaxed);
+    playback.patternStep.store (arp.getPlayedPatternStep(), std::memory_order_relaxed);
+    for (int l = 0; l < harpagan::kNumLanes; ++l)
+        playback.lanePos[std::size_t (l)].store (arp.getPlayedLanePosition (harpagan::Lane (l)), std::memory_order_relaxed);
 
     for (const auto& e : outEvents)
     {
@@ -137,20 +146,32 @@ void HarpaganProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
 
 void HarpaganProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
-    if (auto xml = state.copyState().createXml())
+    auto tree = state.copyState();
+    tree.removeChild (tree.getChildWithName (PatternStore::kTreeType), nullptr);
+    tree.appendChild (patternStore.toValueTree(), nullptr);
+    if (auto xml = tree.createXml())
         copyXmlToBinary (*xml, dest);
 }
 
 void HarpaganProcessor::setStateInformation (const void* data, int size)
 {
-    if (auto xml = getXmlFromBinary (data, size))
-        if (xml->hasTagName (state.state.getType()))
-            state.replaceState (juce::ValueTree::fromXml (*xml));
+    auto xml = getXmlFromBinary (data, size);
+    if (xml == nullptr || ! xml->hasTagName (state.state.getType()))
+        return;
+
+    auto tree = juce::ValueTree::fromXml (*xml);
+    const auto patternTree = tree.getChildWithName (PatternStore::kTreeType);
+    if (patternTree.isValid())
+    {
+        patternStore.fromValueTree (patternTree);
+        tree.removeChild (patternTree, nullptr);
+    }
+    state.replaceState (tree);
 }
 
 juce::AudioProcessorEditor* HarpaganProcessor::createEditor()
 {
-    return new juce::GenericAudioProcessorEditor (*this); // tymczasowo, do etapu GUI
+    return new HarpaganEditor (*this);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
