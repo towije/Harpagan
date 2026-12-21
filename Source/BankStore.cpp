@@ -160,5 +160,5 @@ void BankStore::fromValueTree (const juce::ValueTree& tree)
         }
     }
 
-    modify ([&] (Bank& dst) { dst = b; });
+    replaceWithoutHistory (b);
 }

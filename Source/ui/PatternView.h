@@ -1,8 +1,11 @@
 #pragma once
 
 #include "../PluginProcessor.h"
+#include "../engine/LaneEdit.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
+
+#include <optional>
 
 namespace ui
 {
@@ -17,9 +20,11 @@ namespace colours
     const juce::Colour text { 0xffd7dde8 };
     const juce::Colour textDim { 0xff7d8799 };
     const juce::Colour playhead { 0xfff0c05a };
+    const juce::Colour laneOn { 0xff5fc77a };
+    const juce::Colour laneOff { 0xffe0605a };
 }
 
-// Edytor patternu: zakładki ścieżek, opcje ścieżki, pętla i siatka kroków.
+// Edytor patternu: zakładki ścieżek, opcje ścieżki, narzędzia, pętla i siatka kroków.
 class PatternView final : public juce::Component, private juce::Timer
 {
 public:
@@ -35,16 +40,31 @@ public:
 private:
     class LoopBar;
     class StepGrid;
+    class LaneTab;
+
+    enum class Tool { Draw, Select };
 
     void selectLane (int lane);
     void refreshLaneOptions();
+    void refreshAll();
     void timerCallback() override;
 
     harpagan::Lane lane() const noexcept { return harpagan::Lane (currentLane); }
     harpagan::Pattern pattern() const { return store.getPattern (editIndex); }
     bool showsPlayingPattern() const noexcept;
-    int patternSteps() const noexcept;
+    int patternSteps() const;
     template <typename Fn> void modifyLane (Fn&& fn);
+
+    // ── narzędzia ──
+    void setTool (Tool);
+    harpagan::edit::Range operationRange() const;   // zaznaczenie albo cały pattern
+    void setSelection (int from, int to);
+    void clearSelection();
+    void selectAll();
+    void randomize();
+    void copySteps();
+    void pasteSteps();
+    void clearSteps();
 
     BankStore& store;
     const HarpaganProcessor::Playback& playback;
@@ -56,11 +76,20 @@ private:
     int lastSteps = -1;
     bool lastRunning = false;
 
-    juce::OwnedArray<juce::TextButton> laneTabs;
+    Tool tool = Tool::Draw;
+    std::optional<harpagan::edit::Range> selection;
+    std::optional<harpagan::edit::Clip> clipboard;
+    std::uint32_t rng;
+
+    juce::OwnedArray<LaneTab> laneTabs;
     juce::ToggleButton laneOn { "ON" };
     juce::Label dirLabel { {}, "LOOP DIR" };
     juce::ComboBox dirBox;
     juce::ToggleButton resetToggle { "RESET ON PATTERN RESET" };
+
+    juce::TextButton drawButton { "DRAW" }, selectButton { "SELECT" };
+    juce::TextButton randButton { "RAND" }, copyButton { "COPY" }, pasteButton { "PASTE" }, clearButton { "CLEAR" };
+
     std::unique_ptr<LoopBar> loopBar;
     std::unique_ptr<StepGrid> grid;
 

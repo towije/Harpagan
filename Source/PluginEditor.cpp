@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 
+#include <BinaryData.h>
+
 using namespace ui;
 using namespace harpagan;
 
@@ -67,6 +69,24 @@ HarpaganEditor::HarpaganEditor (HarpaganProcessor& p)
 
     addAndMakeVisible (patternView);
     addAndMakeVisible (sequencerView);
+
+    // historia zmian banku
+    for (auto* b : { &undoButton, &redoButton })
+    {
+        b->setColour (juce::TextButton::buttonColourId, colours::cell);
+        b->setColour (juce::TextButton::textColourOffId, colours::text);
+        addAndMakeVisible (b);
+    }
+    undoButton.setTooltip ("Cofnij (Cmd+Z)");
+    redoButton.setTooltip ("Ponów (Shift+Cmd+Z)");
+    undoButton.onClick = [this] { undoRedo (false); };
+    redoButton.onClick = [this] { undoRedo (true); };
+    setWantsKeyboardFocus (true);
+
+    // logo: czarny kot przekolorowany na kolor tekstu (tło jest ciemne)
+    logo = juce::Drawable::createFromImageData (BinaryData::BLACKCATALONE_svg, BinaryData::BLACKCATALONE_svgSize);
+    if (logo != nullptr)
+        logo->replaceColour (juce::Colours::black, colours::textDim);
 
     // na start edytujemy pattern wybrany parametrem
     lastPatternParam = juce::roundToInt (p.getState().getRawParameterValue ("pattern")->load()) - 1;
@@ -158,12 +178,35 @@ void HarpaganEditor::timerCallback()
         }
     }
 
-    // zmiany z zewnątrz (wczytanie projektu, wklejenie patternu)
+    // zmiany z zewnątrz (wczytanie projektu, wklejenie patternu, undo)
     if (const auto v = proc.getBankStore().getVersion(); v != seenVersion)
     {
         seenVersion = v;
         refreshPatternControls();
     }
+
+    undoButton.setEnabled (proc.getBankStore().canUndo());
+    redoButton.setEnabled (proc.getBankStore().canRedo());
+}
+
+void HarpaganEditor::undoRedo (bool redo)
+{
+    auto& store = proc.getBankStore();
+    if (redo ? store.redo() : store.undo())
+        timerCallback(); // natychmiastowe odświeżenie; widoki patternu/sekwencera łapią wersję same
+}
+
+bool HarpaganEditor::keyPressed (const juce::KeyPress& key)
+{
+    const auto cmd = juce::ModifierKeys::commandModifier;
+    const auto shift = juce::ModifierKeys::shiftModifier;
+    if (key == juce::KeyPress ('z', cmd, 0))
+        undoRedo (false);
+    else if (key == juce::KeyPress ('z', cmd | shift, 0) || key == juce::KeyPress ('y', cmd, 0))
+        undoRedo (true);
+    else
+        return false;
+    return true;
 }
 
 void HarpaganEditor::paint (juce::Graphics& g)
@@ -173,6 +216,16 @@ void HarpaganEditor::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
     g.drawText ("HARPAGAN", juce::Rectangle<int> (16, 12, 200, 30), juce::Justification::centredLeft);
 
+    // wersja: sam numer główny, np. „v1”
+    const auto titleWidth = juce::GlyphArrangement::getStringWidthInt (juce::FontOptions (20.0f, juce::Font::bold), "HARPAGAN");
+    g.setColour (colours::textDim);
+    g.setFont (juce::FontOptions (13.0f));
+    g.drawText ("v" + juce::String (JucePlugin_VersionString).upToFirstOccurrenceOf (".", false, false),
+                juce::Rectangle<int> (16 + titleWidth + 6, 17, 60, 24), juce::Justification::centredLeft);
+
+    if (logo != nullptr)
+        logo->drawWithin (g, logoArea.toFloat(), juce::RectanglePlacement::xRight | juce::RectanglePlacement::yTop, 1.0f);
+
     g.setColour (colours::textDim);
     g.setFont (juce::FontOptions (11.0f));
     g.drawText ("PATTERN", patternBar.getBounds().translated (0, -18).withHeight (14), juce::Justification::centredLeft);
@@ -181,7 +234,13 @@ void HarpaganEditor::paint (juce::Graphics& g)
 void HarpaganEditor::resized()
 {
     auto r = getLocalBounds().reduced (12);
-    r.removeFromTop (34); // tytuł
+    auto title = r.removeFromTop (34);
+    redoButton.setBounds (title.removeFromRight (64).withSizeKeepingCentre (64, 24));
+    title.removeFromRight (6);
+    undoButton.setBounds (title.removeFromRight (64).withSizeKeepingCentre (64, 24));
+
+    // logo pod przyciskami Undo/Redo, nad paskiem patternów
+    logoArea = juce::Rectangle<int> (redoButton.getRight() - 200, redoButton.getBottom() + 14, 200, 86);
 
     // ── globalne ──
     auto top = r.removeFromTop (110);

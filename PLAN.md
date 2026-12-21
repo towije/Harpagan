@@ -59,6 +59,19 @@ Arpeggiator MIDI dla REAPER, wzorowany na fragmencie funkcjonalności Kirnu Crea
   Start od pierwszego używanego slotu przy starcie arpa; włączenie w trakcie — z końcem patternu.
 - Stan sprzed banku (jeden pattern, STEPS/PLAY ORDER jako parametry) wczytuje się jako pattern 1.
 
+## Założenia narzędzi edycji (etap 5)
+
+- Narzędzia działają na zaznaczeniu, a bez zaznaczenia na całym patternie (kroki 1..STEPS) bieżącej ścieżki.
+- PASTE tylko do tej samej ścieżki. Jeden zaznaczony krok (lub brak zaznaczenia) = wklejenie całego schowka
+  od tego kroku; dłuższe zaznaczenie wypełniane schowkiem powtarzanym w kółko.
+- CLEAR = wartość domyślna ścieżki i włączony krok.
+- RAND w zakresach „muzycznych”: ORDER ~50% Next; LENGTH 1–4; GATE ±50; ACCENT 20–100; TRANSP ±12;
+  DIV głównie 1, czasem 2–4; SHIFT ±25; SEQ 1–2 bity w rzędach 1–4.
+- Draw: Shift = drobna zmiana jednego kroku, Alt = kopiowanie wartości kroku na przeciągane kroki.
+- Undo/Redo obejmuje cały bank (patterny + sekwencer); zmiany szybsze niż 500 ms łączą się w jeden krok;
+  historia 64 kroki; wczytanie stanu czyści historię. Parametry hosta (RATE, GATE…) mają undo hosta.
+- Skróty siatki (po kliknięciu w siatkę): Cmd+C/V/A, Delete, R, D, S, Esc; edytora: Cmd+Z, Shift+Cmd+Z, Cmd+Y.
+
 ## Etapy
 
 1. **Szkielet** — pusta wtyczka przepuszczająca MIDI, ładuje się w REAPER (CLAP i VST3), pluginval.

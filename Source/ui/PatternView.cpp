@@ -24,14 +24,60 @@ namespace
             case Lane::Shift:
             case Lane::Transp:
             case Lane::Gate:   return v > 0 ? "+" + juce::String (v) : juce::String (v);
-            case Lane::Length: return juce::String (v);
-            case Lane::Div:    return juce::String (v);
+            case Lane::Length:
+            case Lane::Div:
             case Lane::Accent: return juce::String (v);
             case Lane::Seq:    return {};
         }
         return {};
     }
+
+    void styleToolButton (juce::TextButton& b, bool toggle)
+    {
+        b.setColour (juce::TextButton::buttonColourId, colours::cell);
+        b.setColour (juce::TextButton::buttonOnColourId, colours::accent);
+        b.setColour (juce::TextButton::textColourOffId, colours::text);
+        b.setColour (juce::TextButton::textColourOnId, colours::background);
+        b.setClickingTogglesState (toggle);
+        if (toggle)
+            b.setRadioGroupId (2002);
+    }
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Zakładka ścieżki ze znacznikami: wł./wył. (zielony/czerwony) i „ma wartości” (biały)
+// ═════════════════════════════════════════════════════════════════════════════
+
+class PatternView::LaneTab final : public juce::TextButton
+{
+public:
+    LaneTab (PatternView& o, int laneIndex)
+        : juce::TextButton (kLaneSpecs[std::size_t (laneIndex)].name), owner (o), index (laneIndex) {}
+
+    void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+    {
+        juce::TextButton::paintButton (g, highlighted, down);
+
+        const auto p = owner.pattern();
+        const auto l = Lane (index);
+        const auto& lane = p.lane (l);
+        const float d = 6.0f;
+        auto r = getLocalBounds().toFloat().reduced (6.0f, 5.0f);
+
+        g.setColour (lane.on ? colours::laneOn : colours::laneOff);
+        g.fillEllipse (r.getX(), r.getY(), d, d);
+
+        if (edit::hasNonDefaultValues (lane, l))
+        {
+            g.setColour (getToggleState() ? colours::background : colours::text);
+            g.fillEllipse (r.getRight() - d, r.getY(), d, d);
+        }
+    }
+
+private:
+    PatternView& owner;
+    int index;
+};
 
 // ═════════════════════════════════════════════════════════════════════════════
 // Pasek pętli ścieżki
@@ -124,7 +170,7 @@ private:
 class PatternView::StepGrid final : public juce::Component
 {
 public:
-    explicit StepGrid (PatternView& o) : owner (o) {}
+    explicit StepGrid (PatternView& o) : owner (o) { setWantsKeyboardFocus (true); }
 
     void paint (juce::Graphics& g) override
     {
@@ -229,14 +275,31 @@ public:
                 g.drawRect (col, 1.5f);
             }
         }
+
+        // zaznaczenie
+        if (owner.selection)
+        {
+            const auto a = columnBounds (owner.selection->from);
+            const auto b = columnBounds (owner.selection->to);
+            auto sel = a.getUnion (b).expanded (1.0f, 0.0f);
+            g.setColour (colours::accent.withAlpha (0.12f));
+            g.fillRect (sel);
+            g.setColour (colours::accent.withAlpha (hasKeyboardFocus (false) ? 0.9f : 0.5f));
+            g.drawRect (sel, 1.5f);
+        }
     }
 
     // ── mysz ──
+    //  Draw:   rysowanie; Shift = drobna zmiana jednego kroku; Alt = kopiowanie kroku na kolejne
+    //  Select: zaznaczanie zakresu
+    //  rząd na dole (oba narzędzia): włączanie/wyłączanie kroków
 
     void mouseDown (const juce::MouseEvent& e) override
     {
+        grabKeyboardFocus();
         const int col = column (e.x);
         lastCol = col;
+        lastY = e.y;
         const auto p = owner.pattern();
         const auto& lane = p.lane (owner.lane());
 
@@ -253,6 +316,21 @@ public:
             paintFlag = ! lane.enabled[std::size_t (col)];
             setEnabled (col, col);
         }
+        else if (owner.tool == Tool::Select)
+        {
+            mode = Mode::Select;
+            selectAnchor = col;
+            // klik w już zaznaczony krok: odznaczenie po puszczeniu (chyba że to początek przeciągania)
+            pendingDeselect = owner.selection && col >= owner.selection->from && col <= owner.selection->to;
+            if (! pendingDeselect)
+                owner.setSelection (col, col);
+        }
+        else if (e.mods.isAltDown())
+        {
+            mode = Mode::CopyStep;
+            copiedValue = lane.values[std::size_t (col)];
+            copiedEnabled = lane.enabled[std::size_t (col)];
+        }
         else if (owner.lane() == Lane::Seq)
         {
             mode = Mode::SeqBit;
@@ -260,12 +338,17 @@ public:
             paintFlag = (lane.values[std::size_t (col)] & (1 << seqRow)) == 0;
             setSeqBit (col, col);
         }
+        else if (e.mods.isShiftDown())
+        {
+            mode = Mode::Fine;
+            fineColumn = col;
+            fineStartValue = lane.values[std::size_t (col)];
+        }
         else
         {
             mode = Mode::Value;
             setValue (col, col, e.y, e.y);
         }
-        lastY = e.y;
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
@@ -273,26 +356,64 @@ public:
         const int col = column (e.x);
         switch (mode)
         {
-            case Mode::Enable: setEnabled (lastCol, col); break;
-            case Mode::SeqBit: setSeqBit (lastCol, col); break;
-            case Mode::Value:  setValue (lastCol, col, lastY, e.y); break;
-            case Mode::None:   break;
+            case Mode::Enable:   setEnabled (lastCol, col); break;
+            case Mode::SeqBit:   setSeqBit (lastCol, col); break;
+            case Mode::Value:    setValue (lastCol, col, lastY, e.y); break;
+            case Mode::Select:
+                if (pendingDeselect && col == selectAnchor)
+                    break;
+                pendingDeselect = false;
+                owner.setSelection (selectAnchor, col);
+                break;
+            case Mode::CopyStep: copyStepTo (lastCol, col); break;
+            case Mode::Fine:     setFine (e.getDistanceFromDragStartY()); break;
+            case Mode::None:     break;
         }
         lastCol = col;
         lastY = e.y;
     }
 
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (mode == Mode::Select && pendingDeselect)
+            owner.clearSelection();
+        pendingDeselect = false;
+    }
+
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
-        if (inMuteRow (e.y) || e.mods.isPopupMenu())
+        if (inMuteRow (e.y) || e.mods.isPopupMenu() || owner.tool != Tool::Draw)
             return;
         const int col = column (e.x);
         const auto l = owner.lane();
         owner.modifyLane ([&] (LaneData& lane) { lane.values[std::size_t (col)] = std::int16_t (spec (l).def); });
     }
 
+    // ── klawiatura ──
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        const auto cmd = juce::ModifierKeys::commandModifier;
+        const int code = key.getKeyCode();
+        const auto ch = juce::CharacterFunctions::toLowerCase (key.getTextCharacter());
+
+        if (key == juce::KeyPress ('c', cmd, 0))             owner.copySteps();
+        else if (key == juce::KeyPress ('v', cmd, 0))        owner.pasteSteps();
+        else if (key == juce::KeyPress ('a', cmd, 0))        owner.selectAll();
+        else if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey) owner.clearSteps();
+        else if (code == juce::KeyPress::escapeKey)          owner.clearSelection();
+        else if (key.getModifiers().isAnyModifierKeyDown())  return false; // np. Cmd+Z — do edytora
+        else if (ch == 'r')                                  owner.randomize();
+        else if (ch == 'd')                                  owner.setTool (Tool::Draw);
+        else if (ch == 's')                                  owner.setTool (Tool::Select);
+        else return false;
+        return true;
+    }
+
+    void focusLost (FocusChangeType) override { repaint(); }
+    void focusGained (FocusChangeType) override { repaint(); }
+
 private:
-    enum class Mode { None, Value, Enable, SeqBit };
+    enum class Mode { None, Value, Enable, SeqBit, Select, CopyStep, Fine };
 
     static constexpr int kMuteRowHeight = 16;
     static constexpr int kGap = 4;
@@ -351,6 +472,27 @@ private:
         });
     }
 
+    // Shift: drobne zmiany — stała liczba pikseli na jednostkę, niezależnie od wysokości słupka
+    void setFine (int dragDistanceY)
+    {
+        const auto& sp = spec (owner.lane());
+        const int pixelsPerUnit = juce::jlimit (2, 12, 150 / std::max (1, sp.max - sp.min));
+        const int v = juce::jlimit (sp.min, sp.max, fineStartValue - dragDistanceY / pixelsPerUnit);
+        owner.modifyLane ([&] (LaneData& lane) { lane.values[std::size_t (fineColumn)] = std::int16_t (v); });
+    }
+
+    void copyStepTo (int c0, int c1)
+    {
+        owner.modifyLane ([&] (LaneData& lane)
+        {
+            for (int c = std::min (c0, c1); c <= std::max (c0, c1); ++c)
+            {
+                lane.values[std::size_t (c)] = copiedValue;
+                lane.enabled[std::size_t (c)] = copiedEnabled;
+            }
+        });
+    }
+
     void setEnabled (int c0, int c1)
     {
         owner.modifyLane ([&] (LaneData& lane)
@@ -374,12 +516,14 @@ private:
 
     void showMenu (int col)
     {
+        const auto cmdName = juce::String (juce::CharPointer_UTF8 ("\xe2\x8c\x98")); // ⌘
         juce::PopupMenu m;
-        m.addItem ("Reset steps", [this]
-        {
-            const auto l = owner.lane();
-            owner.modifyLane ([l] (LaneData& lane) { lane.resetValues (l); });
-        });
+        m.addItem ("Randomize", [this] { owner.randomize(); });
+        m.addItem ("Copy\t" + cmdName + "C", [this] { owner.copySteps(); });
+        m.addItem ("Paste\t" + cmdName + "V", owner.clipboard && owner.clipboard->lane == owner.lane(), false,
+                   [this] { owner.pasteSteps(); });
+        m.addItem ("Clear", [this] { owner.clearSteps(); });
+        m.addSeparator();
         m.addItem ("Copy step " + juce::String (col + 1) + " to all", [this, col]
         {
             owner.modifyLane ([col] (LaneData& lane)
@@ -388,12 +532,25 @@ private:
                 lane.enabled.fill (lane.enabled[std::size_t (col)]);
             });
         });
+        m.addItem ("Reset steps", [this]
+        {
+            const auto l = owner.lane();
+            owner.modifyLane ([l] (LaneData& lane) { lane.resetValues (l); });
+        });
+        m.addSeparator();
+        m.addItem ("Select all\t" + cmdName + "A", [this] { owner.selectAll(); });
+        m.addItem ("Deselect", owner.selection.has_value(), false, [this] { owner.clearSelection(); });
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
     PatternView& owner;
     Mode mode = Mode::None;
     int lastCol = 0, lastY = 0, seqRow = 0;
+    int selectAnchor = 0;
+    bool pendingDeselect = false;
+    int fineColumn = 0, fineStartValue = 0;
+    std::int16_t copiedValue = 0;
+    bool copiedEnabled = true;
     bool paintFlag = true;
 };
 
@@ -402,11 +559,11 @@ private:
 // ═════════════════════════════════════════════════════════════════════════════
 
 PatternView::PatternView (BankStore& s, const HarpaganProcessor::Playback& pb)
-    : store (s), playback (pb)
+    : store (s), playback (pb), rng (std::uint32_t (juce::Random::getSystemRandom().nextInt()) | 1u)
 {
     for (int i = 0; i < kNumLanes; ++i)
     {
-        auto* b = laneTabs.add (new juce::TextButton (kLaneSpecs[std::size_t (i)].name));
+        auto* b = laneTabs.add (new LaneTab (*this, i));
         b->setClickingTogglesState (true);
         b->setRadioGroupId (1001);
         b->setColour (juce::TextButton::buttonColourId, colours::panel);
@@ -442,6 +599,29 @@ PatternView::PatternView (BankStore& s, const HarpaganProcessor::Playback& pb)
     addAndMakeVisible (dirBox);
     addAndMakeVisible (resetToggle);
 
+    // narzędzia
+    styleToolButton (drawButton, true);
+    styleToolButton (selectButton, true);
+    for (auto* b : { &randButton, &copyButton, &pasteButton, &clearButton })
+        styleToolButton (*b, false);
+    drawButton.setToggleState (true, juce::dontSendNotification);
+    drawButton.onClick = [this] { if (drawButton.getToggleState()) setTool (Tool::Draw); };
+    selectButton.onClick = [this] { if (selectButton.getToggleState()) setTool (Tool::Select); };
+    randButton.onClick = [this] { randomize(); };
+    copyButton.onClick = [this] { copySteps(); };
+    pasteButton.onClick = [this] { pasteSteps(); };
+    clearButton.onClick = [this] { clearSteps(); };
+
+    drawButton.setTooltip ("Draw (D): rysowanie; Shift = drobna zmiana, Alt = kopiowanie kroku");
+    selectButton.setTooltip ("Select (S): zaznaczanie zakresu kroków");
+    randButton.setTooltip ("Losowe wartości w zaznaczeniu albo w całym patternie (R)");
+    copyButton.setTooltip ("Kopiuj kroki (Cmd+C)");
+    pasteButton.setTooltip ("Wklej kroki do tej samej ścieżki (Cmd+V)");
+    clearButton.setTooltip ("Wartości domyślne (Delete)");
+
+    for (auto* b : { &drawButton, &selectButton, &randButton, &copyButton, &pasteButton, &clearButton })
+        addAndMakeVisible (b);
+
     loopBar = std::make_unique<LoopBar> (*this);
     grid = std::make_unique<StepGrid> (*this);
     addAndMakeVisible (*loopBar);
@@ -454,7 +634,7 @@ PatternView::PatternView (BankStore& s, const HarpaganProcessor::Playback& pb)
 
 PatternView::~PatternView() = default;
 
-int PatternView::patternSteps() const noexcept
+int PatternView::patternSteps() const
 {
     return juce::jlimit (2, kMaxSteps, pattern().steps);
 }
@@ -467,9 +647,7 @@ bool PatternView::showsPlayingPattern() const noexcept
 void PatternView::setEditPattern (int index)
 {
     editIndex = juce::jlimit (0, kNumPatterns - 1, index);
-    refreshLaneOptions();
-    loopBar->repaint();
-    grid->repaint();
+    refreshAll();
 }
 
 template <typename Fn>
@@ -479,7 +657,14 @@ void PatternView::modifyLane (Fn&& fn)
     const int idx = editIndex;
     store.modify ([&] (Bank& b) { fn (b.patterns[std::size_t (idx)].lane (l)); });
     seenVersion = store.getVersion();
+    refreshAll();
+}
+
+void PatternView::refreshAll()
+{
     refreshLaneOptions();
+    for (auto* t : laneTabs)
+        t->repaint();
     loopBar->repaint();
     grid->repaint();
 }
@@ -487,9 +672,7 @@ void PatternView::modifyLane (Fn&& fn)
 void PatternView::selectLane (int l)
 {
     currentLane = l;
-    refreshLaneOptions();
-    loopBar->repaint();
-    grid->repaint();
+    refreshAll();
 }
 
 void PatternView::refreshLaneOptions()
@@ -500,18 +683,81 @@ void PatternView::refreshLaneOptions()
     dirBox.setSelectedItemIndex (int (l.dir), juce::dontSendNotification);
     resetToggle.setToggleState (l.resetOnPatternReset, juce::dontSendNotification);
     dirLabel.setText (lane() == Lane::Order ? "NOTE DIR" : "LOOP DIR", juce::dontSendNotification);
+    pasteButton.setEnabled (clipboard.has_value() && clipboard->lane == lane());
 }
+
+// ─── Narzędzia ───────────────────────────────────────────────────────────────
+
+void PatternView::setTool (Tool t)
+{
+    tool = t;
+    drawButton.setToggleState (t == Tool::Draw, juce::dontSendNotification);
+    selectButton.setToggleState (t == Tool::Select, juce::dontSendNotification);
+    grid->repaint();
+}
+
+edit::Range PatternView::operationRange() const
+{
+    return selection ? *selection : edit::Range::of (0, patternSteps() - 1);
+}
+
+void PatternView::setSelection (int from, int to)
+{
+    selection = edit::Range::of (from, to);
+    grid->repaint();
+}
+
+void PatternView::clearSelection()
+{
+    selection.reset();
+    grid->repaint();
+}
+
+void PatternView::selectAll()
+{
+    setSelection (0, patternSteps() - 1);
+}
+
+void PatternView::randomize()
+{
+    const auto r = operationRange();
+    const auto l = lane();
+    modifyLane ([&] (LaneData& d) { edit::randomizeSteps (d, l, r, rng); });
+}
+
+void PatternView::copySteps()
+{
+    clipboard = edit::copySteps (pattern().lane (lane()), lane(), operationRange());
+    refreshLaneOptions();
+}
+
+void PatternView::pasteSteps()
+{
+    if (! clipboard || clipboard->lane != lane())
+        return;
+    const auto r = selection ? *selection : edit::Range::of (0, 0);
+    const auto l = lane();
+    const auto clip = *clipboard;
+    modifyLane ([&] (LaneData& d) { edit::pasteSteps (d, l, clip, r); });
+}
+
+void PatternView::clearSteps()
+{
+    const auto r = operationRange();
+    const auto l = lane();
+    modifyLane ([&] (LaneData& d) { edit::clearSteps (d, l, r); });
+}
+
+// ─── Odświeżanie ─────────────────────────────────────────────────────────────
 
 void PatternView::timerCallback()
 {
-    // zmiany z zewnątrz (np. wczytanie projektu) i ruch odtwarzania
+    // zmiany z zewnątrz (wczytanie projektu, undo) i ruch odtwarzania
     const auto v = store.getVersion();
     if (v != seenVersion)
     {
         seenVersion = v;
-        refreshLaneOptions();
-        loopBar->repaint();
-        grid->repaint();
+        refreshAll();
     }
 
     const bool running = playback.running.load() && showsPlayingPattern();
@@ -544,12 +790,24 @@ void PatternView::resized()
 
     r.removeFromTop (8);
     auto options = r.removeFromTop (24);
+
+    // narzędzia z prawej
+    for (auto* b : { &clearButton, &pasteButton, &copyButton, &randButton })
+    {
+        b->setBounds (options.removeFromRight (58));
+        options.removeFromRight (4);
+    }
+    options.removeFromRight (10);
+    selectButton.setBounds (options.removeFromRight (64));
+    options.removeFromRight (4);
+    drawButton.setBounds (options.removeFromRight (58));
+
     laneOn.setBounds (options.removeFromLeft (60));
-    options.removeFromLeft (10);
-    dirLabel.setBounds (options.removeFromLeft (80));
-    dirBox.setBounds (options.removeFromLeft (110));
-    options.removeFromLeft (16);
-    resetToggle.setBounds (options.removeFromLeft (220));
+    options.removeFromLeft (6);
+    dirLabel.setBounds (options.removeFromLeft (72));
+    dirBox.setBounds (options.removeFromLeft (100));
+    options.removeFromLeft (12);
+    resetToggle.setBounds (options.removeFromLeft (210));
 
     r.removeFromTop (8);
     loopBar->setBounds (r.removeFromTop (14));

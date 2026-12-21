@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Harpagan VERSION 0.1.0 LANGUAGES C CXX)
+project(Harpagan VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,7 +19,7 @@ target_compile_options(harpagan_engine PRIVATE -Wall -Wextra -Wpedantic -Wconver
 
 if(HARPAGAN_BUILD_TESTS)
     add_subdirectory(libs/Catch2 EXCLUDE_FROM_ALL)
-    add_executable(harpagan_tests tests/ArpeggiatorTests.cpp tests/LaneTests.cpp tests/BankTests.cpp)
+    add_executable(harpagan_tests tests/ArpeggiatorTests.cpp tests/LaneTests.cpp tests/BankTests.cpp tests/LaneEditTests.cpp)
     target_include_directories(harpagan_tests PRIVATE tests)
     target_link_libraries(harpagan_tests PRIVATE harpagan_engine Catch2::Catch2WithMain)
     enable_testing()
@@ -61,9 +61,12 @@ target_compile_definitions(Harpagan PUBLIC
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 
+juce_add_binary_data(HarpaganData SOURCES BLACK-CAT-ALONE.svg)
+
 target_link_libraries(Harpagan
     PRIVATE
         harpagan_engine
+        HarpaganData
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags

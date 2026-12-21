@@ -12,6 +12,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
 
 private:
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -38,9 +39,11 @@ private:
     void refreshPatternControls();
     void editPattern (std::function<void (harpagan::Pattern&)> fn);
     void timerCallback() override;
+    void undoRedo (bool redo);
 
     HarpaganProcessor& proc;
     juce::LookAndFeel_V4 lookAndFeel;
+    juce::TooltipWindow tooltipWindow { this, 700 };
 
     // globalne (parametry hosta)
     Knob gate, swing, octaves, transpose;
@@ -53,6 +56,11 @@ private:
     Knob steps;
     Choice playOrder;
     juce::ToggleButton resetOnNewNote { "RESET ON NEW NOTE" };
+
+    std::unique_ptr<juce::Drawable> logo;
+    juce::Rectangle<int> logoArea;
+
+    juce::TextButton undoButton { "UNDO" }, redoButton { "REDO" };
 
     ui::PatternView patternView;
     ui::SequencerView sequencerView;
