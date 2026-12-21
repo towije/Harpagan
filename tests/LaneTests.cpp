@@ -70,11 +70,10 @@ TEST_CASE ("ORDER: tryby kroków")
     setValues (pat, Lane::Order, { order (OrderMode::Next), order (OrderMode::Prev), order (OrderMode::First),
                                    order (OrderMode::Last), order (OrderMode::Hi), order (OrderMode::Low),
                                    order (OrderMode::Off), order (OrderMode::Next) });
-    ArpParams p;
-    p.playOrder = PlayOrder::AsPlayed;
+    pat.playOrder = PlayOrder::AsPlayed;
 
     // lista As Played: E C G
-    auto notes = play (pat, { E, C, G }, 8, p);
+    auto notes = play (pat, { E, C, G }, 8);
     CHECK (pitches (notes) == V { E, E, E, G, G, C, C });
     CHECK (notes[6].on == 7 * kStep); // krok 6 (Off) milczy
 }
@@ -177,9 +176,8 @@ TEST_CASE ("SEQ gra wybrane nuty (od najniższej) jako akord")
 {
     Pattern pat;
     setValues (pat, Lane::Seq, { 0b101, 0, 0b010 });
-    ArpParams p;
-    p.playOrder = PlayOrder::HiLo;
-    auto notes = play (pat, { E, G, C }, 3, p);
+    pat.playOrder = PlayOrder::HiLo;
+    auto notes = play (pat, { E, G, C }, 3);
     CHECK (pitches (notes) == V { C, G, G, E });
     CHECK (onsets (notes) == L { 0, 0, kStep, 2 * kStep });
 }
@@ -189,12 +187,11 @@ TEST_CASE ("Ścieżka ma własną pętlę niezależną od długości patternu")
     Pattern pat;
     setValues (pat, Lane::Transp, { 0, 12 });
     pat.lane (Lane::Transp).loopEnd = 1;
-    ArpParams p;
-    p.steps = 3;
-    CHECK (pitches (play (pat, { C }, 6, p)) == V { C, C + 12, C, C, C + 12, C });
+    pat.steps = 3;
+    CHECK (pitches (play (pat, { C }, 6)) == V { C, C + 12, C, C, C + 12, C });
 
     pat.lane (Lane::Transp).resetOnPatternReset = false;
-    CHECK (pitches (play (pat, { C }, 6, p)) == V { C, C + 12, C, C + 12, C, C + 12 });
+    CHECK (pitches (play (pat, { C }, 6)) == V { C, C + 12, C, C + 12, C, C + 12 });
 }
 
 TEST_CASE ("Wyłączona ścieżka i wyłączony krok dają wartości domyślne")

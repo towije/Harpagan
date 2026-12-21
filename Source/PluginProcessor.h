@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PatternStore.h"
+#include "BankStore.h"
 #include "engine/Arpeggiator.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -37,13 +37,15 @@ public:
     void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
-    PatternStore& getPatternStore() noexcept { return patternStore; }
+    BankStore& getBankStore() noexcept { return bankStore; }
 
     // Pozycja odtwarzania publikowana przez wątek audio dla GUI.
     struct Playback
     {
         std::atomic<bool> running { false };
         std::atomic<int> patternStep { 0 };
+        std::atomic<int> pattern { 0 };   // indeks granego patternu
+        std::atomic<int> seqSlot { -1 };  // grany slot sekwencera, -1 gdy sekwencer nie gra
         std::array<std::atomic<int>, harpagan::kNumLanes> lanePos {};
     };
     const Playback& getPlayback() const noexcept { return playback; }
@@ -57,19 +59,17 @@ private:
     struct Params
     {
         juce::AudioParameterChoice* rate {};
-        juce::AudioParameterInt* steps {};
         juce::AudioParameterFloat* gate {};
         juce::AudioParameterFloat* swing {};
         juce::AudioParameterInt* octaves {};
         juce::AudioParameterInt* transpose {};
-        juce::AudioParameterChoice* playOrder {};
-        juce::AudioParameterBool* resetOnNewNote {};
+        juce::AudioParameterInt* pattern {};
         juce::AudioParameterBool* noteRelease {};
     } params;
 
-    PatternStore patternStore;
-    harpagan::Pattern audioPattern;
-    std::uint32_t seenPatternVersion = 0;
+    BankStore bankStore;
+    harpagan::Bank audioBank;
+    std::uint32_t seenBankVersion = 0;
     Playback playback;
 
     harpagan::Arpeggiator arp;

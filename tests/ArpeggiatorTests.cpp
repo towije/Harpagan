@@ -85,14 +85,15 @@ TEST_CASE ("Akord Lo-Hi gra kolejne nuty co krok, zsynchronizowane z siatką")
 TEST_CASE ("PLAY ORDER i OCTAVES w pętli arpeggia")
 {
     ArpParams p;
-    p.playOrder = PlayOrder::HiLo;
+    Pattern pat;
+    pat.playOrder = PlayOrder::HiLo;
     p.octaves = 2;
-    auto notes = play (p, chord (0, 7 * kStep, { C, E, G }), 8 * kStep);
+    auto notes = play (p, chord (0, 7 * kStep, { C, E, G }), 8 * kStep, {}, pat);
     CHECK (pitches (notes) == V { G + 12, E + 12, C + 12, G, E, C, G + 12 });
 
-    p.playOrder = PlayOrder::AsPlayed;
+    pat.playOrder = PlayOrder::AsPlayed;
     p.octaves = 1;
-    notes = play (p, chord (0, 4 * kStep, { E, C, G }), 5 * kStep);
+    notes = play (p, chord (0, 4 * kStep, { E, C, G }), 5 * kStep, {}, pat);
     CHECK (pitches (notes) == V { E, C, G, E });
 }
 
@@ -159,11 +160,11 @@ TEST_CASE ("TRANSPOSE przesuwa wszystkie nuty")
 TEST_CASE ("LEN: domyślnie lista nut leci dalej, z resetem wraca na początek")
 {
     ArpParams p;
-    p.steps = 2;
-    auto notes = play (p, chord (0, 4 * kStep, { C, E, G }), 5 * kStep);
+    Pattern pat;
+    pat.steps = 2;
+    auto notes = play (p, chord (0, 4 * kStep, { C, E, G }), 5 * kStep, {}, pat);
     CHECK (pitches (notes) == V { C, E, G, C });
 
-    Pattern pat;
     pat.lane (Lane::Order).resetOnPatternReset = true;
     notes = play (p, chord (0, 4 * kStep, { C, E, G }), 5 * kStep, {}, pat);
     CHECK (pitches (notes) == V { C, E, C, E });
@@ -177,9 +178,9 @@ TEST_CASE ("Zmiana akordu bez puszczania kontynuuje pozycję; Reset on new note 
     auto notes = play ({}, in, 7 * kStep);
     CHECK (pitches (notes) == V { C, E, C, E, G, C });
 
-    ArpParams p;
-    p.resetOnNewNote = true;
-    notes = play (p, in, 7 * kStep);
+    Pattern pat;
+    pat.resetOnNewNote = true;
+    notes = play ({}, in, 7 * kStep, {}, pat);
     CHECK (pitches (notes) == V { C, E, C, C, E, G });
 }
 
@@ -202,9 +203,9 @@ TEST_CASE ("Akord lekko spóźniony startuje od razu, z kompletem nut")
 {
     // 10 ms po kroku 1, nuty akordu w tej samej próbce
     const long long late = kStep + 480;
-    ArpParams p;
-    p.playOrder = PlayOrder::HiLo;
-    auto notes = play (p, chord (late, 4 * kStep, { C, E, G }), 5 * kStep);
+    Pattern pat;
+    pat.playOrder = PlayOrder::HiLo;
+    auto notes = play ({}, chord (late, 4 * kStep, { C, E, G }), 5 * kStep, {}, pat);
     REQUIRE (notes.size() == 3);
     CHECK (notes[0].on == late);
     CHECK (notes[0].pitch == G); // cały akord zebrany przed pierwszym krokiem
@@ -316,9 +317,9 @@ namespace
 TEST_CASE ("Note release: zmiana akordu legato nie restartuje patternu")
 {
     Arpeggiator arp;
-    ArpParams p;
-    p.steps = 6;
-    arp.setParams (p);
+    Pattern pat;
+    pat.steps = 6;
+    arp.setPattern (pat);
 
     std::vector<int> steps;
     Host h;

@@ -47,6 +47,18 @@ Arpeggiator MIDI dla REAPER, wzorowany na fragmencie funkcjonalności Kirnu Crea
 - SEQ: 8 rzędów = nuty listy (z oktawami) od najniższej; zaznaczone grają razem; pusta kolumna = zwykłe ORDER.
 - Pattern (ścieżki) zapisywany w stanie wtyczki, nie jako parametry hosta.
 
+## Założenia patternów i sekwencera (do weryfikacji z Cream DEMO)
+
+- 12 patternów. Ustawienia patternu: ścieżki, STEPS, PLAY ORDER, RESET ON NEW NOTE.
+  Globalne (parametry hosta): RATE, GATE, SWING, OCTAVES, TRANSPOSE, NOTE RELEASE, PATTERN.
+- PATTERN (1–12) wybiera grany pattern, gdy sekwencer jest wyłączony; zmiana w trakcie grania wchodzi
+  z końcem bieżącego patternu, gdy arp stoi — od razu.
+- Edytowany pattern niezależny od granego; kliknięcie patternu = edycja + ustawienie PATTERN.
+- Sekwencer: 16 slotów (pattern lub „–” = pusty, pomijany; length w krokach RATE 1–128; repeat 1–16).
+  Każdy slot i każde powtórzenie startuje pattern od kroku 1; slot dłuższy niż pattern zapętla pattern.
+  Start od pierwszego używanego slotu przy starcie arpa; włączenie w trakcie — z końcem patternu.
+- Stan sprzed banku (jeden pattern, STEPS/PLAY ORDER jako parametry) wczytuje się jako pattern 1.
+
 ## Etapy
 
 1. **Szkielet** — pusta wtyczka przepuszczająca MIDI, ładuje się w REAPER (CLAP i VST3), pluginval.

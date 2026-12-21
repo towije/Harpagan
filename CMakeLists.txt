@@ -19,7 +19,7 @@ target_compile_options(harpagan_engine PRIVATE -Wall -Wextra -Wpedantic -Wconver
 
 if(HARPAGAN_BUILD_TESTS)
     add_subdirectory(libs/Catch2 EXCLUDE_FROM_ALL)
-    add_executable(harpagan_tests tests/ArpeggiatorTests.cpp tests/LaneTests.cpp)
+    add_executable(harpagan_tests tests/ArpeggiatorTests.cpp tests/LaneTests.cpp tests/BankTests.cpp)
     target_include_directories(harpagan_tests PRIVATE tests)
     target_link_libraries(harpagan_tests PRIVATE harpagan_engine Catch2::Catch2WithMain)
     enable_testing()
@@ -41,7 +41,7 @@ juce_add_plugin(Harpagan
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT TRUE
     IS_MIDI_EFFECT TRUE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     VST3_CATEGORIES Fx
     COPY_PLUGIN_AFTER_BUILD TRUE)   # instaluje do ~/Library/Audio/Plug-Ins/{VST3,CLAP}
 
@@ -52,7 +52,8 @@ clap_juce_extensions_plugin(TARGET Harpagan
 target_sources(Harpagan PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/PatternStore.cpp
+    Source/BankStore.cpp
+    Source/ui/SequencerView.cpp
     Source/ui/PatternView.cpp)
 
 target_compile_definitions(Harpagan PUBLIC

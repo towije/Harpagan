@@ -1,14 +1,21 @@
 // Narzędzie deweloperskie: renderuje edytor wtyczki do plików PNG (bez hosta).
-// Użycie: harpagan_snapshot <katalog> [ŚCIEŻKA ...]   np. harpagan_snapshot /tmp ORDER SHIFT SEQ
+// Użycie: harpagan_snapshot <katalog> [--state=plik] [ŚCIEŻKA ...]   np. harpagan_snapshot /tmp ORDER SEQ
+//   --state=plik  wczytuje zapisany stan wtyczki (surowe bajty z getStateInformation) zamiast danych przykładowych
 #include "../Source/PluginProcessor.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace
 {
-    void fillDemoData (harpagan::Pattern& pat)
+    void fillDemoData (harpagan::Bank& bank)
     {
         using namespace harpagan;
+        auto& pat = bank.patterns[0];
+        pat.steps = 12;
+        bank.sequencer.on = true;
+        bank.sequencer.slots[0] = { 0, 16, 2 };
+        bank.sequencer.slots[1] = { 2, 8, 1 };
+        bank.sequencer.slots[3] = { 1, 32, 4 };
         auto& o = pat.lane (Lane::Order);
         o.values[3] = 0; o.values[6] = 5; o.values[9] = 2; o.enabled[12] = false;
         o.loopStart = 2; o.loopEnd = 13;
@@ -40,12 +47,35 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
     const juce::File dir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
     juce::StringArray lanes;
-    for (int i = 2; i < argc; ++i) lanes.add (argv[i]);
+    juce::File stateFile;
+    for (int i = 2; i < argc; ++i)
+    {
+        const juce::String arg (argv[i]);
+        if (arg.startsWith ("--state="))
+            stateFile = juce::File (arg.fromFirstOccurrenceOf ("=", false, false));
+        else
+            lanes.add (arg);
+    }
     if (lanes.isEmpty()) lanes.add ("ORDER");
 
     std::unique_ptr<juce::AudioProcessor> proc (createPluginFilter());
     auto& p = dynamic_cast<HarpaganProcessor&> (*proc);
-    p.getPatternStore().modify (fillDemoData);
+    if (stateFile.existsAsFile())
+    {
+        juce::MemoryBlock data;
+        stateFile.loadFileAsData (data);
+        p.setStateInformation (data.getData(), int (data.getSize()));
+        const auto pat = p.getBankStore().getPattern (0);
+        std::printf ("pattern 1: steps=%d playOrder=%d resetOnNewNote=%d order[0..7]=", pat.steps, int (pat.playOrder),
+                     int (pat.resetOnNewNote));
+        for (int i = 0; i < 8; ++i)
+            std::printf ("%d ", int (pat.lane (harpagan::Lane::Order).values[std::size_t (i)]));
+        std::printf ("\n");
+    }
+    else
+    {
+        p.getBankStore().modify (fillDemoData);
+    }
 
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor (proc->createEditorAndMakeActive());

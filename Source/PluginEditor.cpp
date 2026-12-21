@@ -1,11 +1,14 @@
 #include "PluginEditor.h"
 
 using namespace ui;
+using namespace harpagan;
 
 HarpaganEditor::HarpaganEditor (HarpaganProcessor& p)
     : AudioProcessorEditor (p),
       proc (p),
-      patternView (p.getPatternStore(), p.getPlayback(), *p.getState().getRawParameterValue ("steps"))
+      patternBar (p.getBankStore(), p.getPlayback()),
+      patternView (p.getBankStore(), p.getPlayback()),
+      sequencerView (p.getBankStore(), p.getPlayback())
 {
     auto& c = lookAndFeel;
     c.setColour (juce::Slider::rotarySliderFillColourId, colours::accent);
@@ -26,21 +29,53 @@ HarpaganEditor::HarpaganEditor (HarpaganProcessor& p)
     c.setColour (juce::Label::textColourId, colours::textDim);
     setLookAndFeel (&lookAndFeel);
 
-    setupKnob (gate, "gate", "GATE");
-    setupKnob (swing, "swing", "SWING");
-    setupKnob (octaves, "octaves", "OCTAVES");
-    setupKnob (transpose, "transpose", "TRANSPOSE");
-    setupKnob (steps, "steps", "STEPS");
-    setupChoice (rate, "rate", "RATE");
-    setupChoice (playOrder, "playOrder", "PLAY ORDER");
-
-    resetOnNewNoteAttachment = std::make_unique<ButtonAttachment> (p.getState(), "resetOnNewNote", resetOnNewNote);
-    addAndMakeVisible (resetOnNewNote);
+    // globalne
+    setupChoice (rate, "RATE", "rate");
+    setupKnob (gate, "GATE", "gate");
+    setupKnob (swing, "SWING", "swing");
+    setupKnob (octaves, "OCTAVES", "octaves");
+    setupKnob (transpose, "TRANSPOSE", "transpose");
     noteReleaseAttachment = std::make_unique<ButtonAttachment> (p.getState(), "noteRelease", noteRelease);
     addAndMakeVisible (noteRelease);
-    addAndMakeVisible (patternView);
 
-    setSize (960, 560);
+    // pattern
+    patternBar.onSelect = [this] (int i) { selectPattern (i); };
+    addAndMakeVisible (patternBar);
+
+    setupKnob (steps, "STEPS");
+    steps.slider.setRange (2.0, kMaxSteps, 1.0);
+    steps.slider.onValueChange = [this]
+    {
+        const int v = juce::roundToInt (steps.slider.getValue());
+        editPattern ([v] (Pattern& pat) { pat.steps = v; });
+    };
+
+    setupChoice (playOrder, "PLAY ORDER");
+    playOrder.box.addItemList ({ "Lo-Hi", "Hi-Lo", "As Played", "Reversed" }, 1);
+    playOrder.box.onChange = [this]
+    {
+        const auto o = PlayOrder (playOrder.box.getSelectedItemIndex());
+        editPattern ([o] (Pattern& pat) { pat.playOrder = o; });
+    };
+
+    resetOnNewNote.onClick = [this]
+    {
+        const bool r = resetOnNewNote.getToggleState();
+        editPattern ([r] (Pattern& pat) { pat.resetOnNewNote = r; });
+    };
+    addAndMakeVisible (resetOnNewNote);
+
+    addAndMakeVisible (patternView);
+    addAndMakeVisible (sequencerView);
+
+    // na start edytujemy pattern wybrany parametrem
+    lastPatternParam = juce::roundToInt (p.getState().getRawParameterValue ("pattern")->load()) - 1;
+    patternBar.setEdited (lastPatternParam);
+    patternView.setEditPattern (lastPatternParam);
+    refreshPatternControls();
+
+    setSize (960, 800);
+    startTimerHz (15);
 }
 
 HarpaganEditor::~HarpaganEditor()
@@ -48,24 +83,28 @@ HarpaganEditor::~HarpaganEditor()
     setLookAndFeel (nullptr);
 }
 
-void HarpaganEditor::setupKnob (Knob& k, const juce::String& paramId, const juce::String& name)
+void HarpaganEditor::setupKnob (Knob& k, const juce::String& name, const juce::String& paramId)
 {
     addAndMakeVisible (k.slider);
     k.slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     k.slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 16);
     k.slider.lookAndFeelChanged(); // odtwarza pole tekstowe już z naszym LookAndFeel
-    k.attachment = std::make_unique<SliderAttachment> (proc.getState(), paramId, k.slider);
+    if (paramId.isNotEmpty())
+        k.attachment = std::make_unique<SliderAttachment> (proc.getState(), paramId, k.slider);
     k.label.setText (name, juce::dontSendNotification);
     k.label.setJustificationType (juce::Justification::centred);
     k.label.setFont (juce::FontOptions (12.0f));
     addAndMakeVisible (k.label);
 }
 
-void HarpaganEditor::setupChoice (Choice& c, const juce::String& paramId, const juce::String& name)
+void HarpaganEditor::setupChoice (Choice& c, const juce::String& name, const juce::String& paramId)
 {
-    if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (proc.getState().getParameter (paramId)))
-        c.box.addItemList (param->choices, 1); // przed attachmentem, żeby ID pozycji się zgadzały
-    c.attachment = std::make_unique<ComboAttachment> (proc.getState(), paramId, c.box);
+    if (paramId.isNotEmpty())
+    {
+        if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (proc.getState().getParameter (paramId)))
+            c.box.addItemList (param->choices, 1); // przed attachmentem, żeby ID pozycji się zgadzały
+        c.attachment = std::make_unique<ComboAttachment> (proc.getState(), paramId, c.box);
+    }
     c.label.setText (name, juce::dontSendNotification);
     c.label.setJustificationType (juce::Justification::centred);
     c.label.setFont (juce::FontOptions (12.0f));
@@ -73,47 +112,115 @@ void HarpaganEditor::setupChoice (Choice& c, const juce::String& paramId, const 
     addAndMakeVisible (c.label);
 }
 
+// Kliknięcie patternu: edytujemy go i (gdy sekwencer jest wyłączony) gramy — parametr PATTERN.
+void HarpaganEditor::selectPattern (int index)
+{
+    patternView.setEditPattern (index);
+    refreshPatternControls();
+
+    if (auto* param = proc.getState().getParameter ("pattern"))
+    {
+        param->beginChangeGesture();
+        param->setValueNotifyingHost (param->convertTo0to1 (float (index + 1)));
+        param->endChangeGesture();
+    }
+    lastPatternParam = index;
+}
+
+void HarpaganEditor::editPattern (std::function<void (Pattern&)> fn)
+{
+    const int idx = patternView.getEditPattern();
+    proc.getBankStore().modify ([&] (Bank& b) { fn (b.patterns[std::size_t (idx)]); });
+    seenVersion = proc.getBankStore().getVersion();
+    patternView.repaint();
+}
+
+void HarpaganEditor::refreshPatternControls()
+{
+    const auto pat = proc.getBankStore().getPattern (patternView.getEditPattern());
+    steps.slider.setValue (pat.steps, juce::dontSendNotification);
+    playOrder.box.setSelectedItemIndex (int (pat.playOrder), juce::dontSendNotification);
+    resetOnNewNote.setToggleState (pat.resetOnNewNote, juce::dontSendNotification);
+}
+
+void HarpaganEditor::timerCallback()
+{
+    // automatyzacja PATTERN (gdy sekwencer nie gra) — edytor idzie za wybranym patternem
+    const int param = juce::roundToInt (proc.getState().getRawParameterValue ("pattern")->load()) - 1;
+    if (param != lastPatternParam)
+    {
+        lastPatternParam = param;
+        if (! proc.getBankStore().getSequencer().on)
+        {
+            patternBar.setEdited (param);
+            patternView.setEditPattern (param);
+            refreshPatternControls();
+        }
+    }
+
+    // zmiany z zewnątrz (wczytanie projektu, wklejenie patternu)
+    if (const auto v = proc.getBankStore().getVersion(); v != seenVersion)
+    {
+        seenVersion = v;
+        refreshPatternControls();
+    }
+}
+
 void HarpaganEditor::paint (juce::Graphics& g)
 {
     g.fillAll (colours::background);
     g.setColour (colours::text);
     g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
-    g.drawText ("HARPAGAN", getLocalBounds().removeFromTop (44).reduced (16, 0), juce::Justification::centredLeft);
+    g.drawText ("HARPAGAN", juce::Rectangle<int> (16, 12, 200, 30), juce::Justification::centredLeft);
+
+    g.setColour (colours::textDim);
+    g.setFont (juce::FontOptions (11.0f));
+    g.drawText ("PATTERN", patternBar.getBounds().translated (0, -18).withHeight (14), juce::Justification::centredLeft);
 }
 
 void HarpaganEditor::resized()
 {
     auto r = getLocalBounds().reduced (12);
-    r.removeFromTop (32); // tytuł
+    r.removeFromTop (34); // tytuł
 
+    // ── globalne ──
     auto top = r.removeFromTop (110);
-    auto placeKnob = [&] (Knob& k)
+    auto placeKnob = [] (juce::Rectangle<int>& area, Knob& k)
     {
-        auto a = top.removeFromLeft (84);
+        auto a = area.removeFromLeft (84);
         k.label.setBounds (a.removeFromBottom (16));
         k.slider.setBounds (a);
     };
-    auto placeChoice = [&] (Choice& c, int width)
+    auto placeChoice = [] (juce::Rectangle<int>& area, Choice& c, int width)
     {
-        auto a = top.removeFromLeft (width).reduced (6, 0);
+        auto a = area.removeFromLeft (width).reduced (6, 0);
         c.label.setBounds (a.removeFromBottom (16));
         c.box.setBounds (a.withSizeKeepingCentre (a.getWidth(), 26));
     };
 
-    placeChoice (rate, 100);
-    placeKnob (steps);
+    placeChoice (top, rate, 100);
+    top.removeFromLeft (8);
+    placeKnob (top, gate);
+    placeKnob (top, swing);
+    placeKnob (top, octaves);
+    placeKnob (top, transpose);
     top.removeFromLeft (12);
-    placeKnob (gate);
-    placeKnob (swing);
-    placeKnob (octaves);
-    placeKnob (transpose);
-    top.removeFromLeft (12);
-    placeChoice (playOrder, 130);
-    auto toggles = top.removeFromLeft (180).withSizeKeepingCentre (180, 56);
-    resetOnNewNote.setBounds (toggles.removeFromTop (24));
-    toggles.removeFromTop (8);
-    noteRelease.setBounds (toggles.removeFromTop (24));
+    noteRelease.setBounds (top.removeFromLeft (160).withSizeKeepingCentre (160, 24));
 
-    r.removeFromTop (10);
+    // ── pattern: wybór i ustawienia ──
+    r.removeFromTop (24); // etykieta „PATTERN”
+    patternBar.setBounds (r.removeFromTop (40));
+    r.removeFromTop (8);
+
+    auto patternRow = r.removeFromTop (100);
+    placeKnob (patternRow, steps);
+    patternRow.removeFromLeft (8);
+    placeChoice (patternRow, playOrder, 140);
+    patternRow.removeFromLeft (8);
+    resetOnNewNote.setBounds (patternRow.removeFromLeft (200).withSizeKeepingCentre (200, 24));
+
+    // ── sekwencer na dole, ścieżki pomiędzy ──
+    sequencerView.setBounds (r.removeFromBottom (150));
+    r.removeFromBottom (10);
     patternView.setBounds (r);
 }

@@ -44,7 +44,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const auto p = owner.store.get();
+        const auto p = owner.pattern();
         const auto& lane = p.lane (owner.lane());
         const int start = lane.resolvedStart();
         const int end = lane.resolvedEnd (owner.patternSteps());
@@ -65,7 +65,7 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        const auto p = owner.store.get();
+        const auto p = owner.pattern();
         const auto& lane = p.lane (owner.lane());
         const int col = column (e.x);
         const int start = lane.resolvedStart();
@@ -128,14 +128,14 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const auto p = owner.store.get();
+        const auto p = owner.pattern();
         const auto l = owner.lane();
         const auto& lane = p.lane (l);
         const auto& sp = spec (l);
         const int numSteps = owner.patternSteps();
         const int loopStart = lane.resolvedStart();
         const int loopEnd = lane.resolvedEnd (numSteps);
-        const bool running = owner.playback.running.load();
+        const bool running = owner.playback.running.load() && owner.showsPlayingPattern();
         const int playPos = owner.playback.lanePos[std::size_t (owner.currentLane)].load();
 
         for (int i = 0; i < kMaxSteps; ++i)
@@ -237,7 +237,7 @@ public:
     {
         const int col = column (e.x);
         lastCol = col;
-        const auto p = owner.store.get();
+        const auto p = owner.pattern();
         const auto& lane = p.lane (owner.lane());
 
         if (e.mods.isPopupMenu())
@@ -401,8 +401,8 @@ private:
 // PatternView
 // ═════════════════════════════════════════════════════════════════════════════
 
-PatternView::PatternView (PatternStore& s, const HarpaganProcessor::Playback& pb, std::atomic<float>& stepsParam)
-    : store (s), playback (pb), steps (stepsParam)
+PatternView::PatternView (BankStore& s, const HarpaganProcessor::Playback& pb)
+    : store (s), playback (pb)
 {
     for (int i = 0; i < kNumLanes; ++i)
     {
@@ -456,14 +456,28 @@ PatternView::~PatternView() = default;
 
 int PatternView::patternSteps() const noexcept
 {
-    return juce::jlimit (2, kMaxSteps, juce::roundToInt (steps.load()));
+    return juce::jlimit (2, kMaxSteps, pattern().steps);
+}
+
+bool PatternView::showsPlayingPattern() const noexcept
+{
+    return playback.pattern.load() == editIndex;
+}
+
+void PatternView::setEditPattern (int index)
+{
+    editIndex = juce::jlimit (0, kNumPatterns - 1, index);
+    refreshLaneOptions();
+    loopBar->repaint();
+    grid->repaint();
 }
 
 template <typename Fn>
 void PatternView::modifyLane (Fn&& fn)
 {
     const auto l = lane();
-    store.modify ([&] (Pattern& p) { fn (p.lane (l)); });
+    const int idx = editIndex;
+    store.modify ([&] (Bank& b) { fn (b.patterns[std::size_t (idx)].lane (l)); });
     seenVersion = store.getVersion();
     refreshLaneOptions();
     loopBar->repaint();
@@ -480,7 +494,7 @@ void PatternView::selectLane (int l)
 
 void PatternView::refreshLaneOptions()
 {
-    const auto p = store.get();
+    const auto p = pattern();
     const auto& l = p.lane (lane());
     laneOn.setToggleState (l.on, juce::dontSendNotification);
     dirBox.setSelectedItemIndex (int (l.dir), juce::dontSendNotification);
@@ -500,7 +514,7 @@ void PatternView::timerCallback()
         grid->repaint();
     }
 
-    const bool running = playback.running.load();
+    const bool running = playback.running.load() && showsPlayingPattern();
     const int pos = playback.lanePos[std::size_t (currentLane)].load();
     const int st = patternSteps();
     if (running != lastRunning || pos != lastPlayPos || st != lastSteps)

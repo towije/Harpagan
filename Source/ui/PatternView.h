@@ -23,8 +23,11 @@ namespace colours
 class PatternView final : public juce::Component, private juce::Timer
 {
 public:
-    PatternView (PatternStore&, const HarpaganProcessor::Playback&, std::atomic<float>& stepsParam);
+    PatternView (BankStore&, const HarpaganProcessor::Playback&);
     ~PatternView() override;
+
+    void setEditPattern (int index);
+    int getEditPattern() const noexcept { return editIndex; }
 
     void resized() override;
     void paint (juce::Graphics&) override;
@@ -38,12 +41,14 @@ private:
     void timerCallback() override;
 
     harpagan::Lane lane() const noexcept { return harpagan::Lane (currentLane); }
+    harpagan::Pattern pattern() const { return store.getPattern (editIndex); }
+    bool showsPlayingPattern() const noexcept;
     int patternSteps() const noexcept;
     template <typename Fn> void modifyLane (Fn&& fn);
 
-    PatternStore& store;
+    BankStore& store;
     const HarpaganProcessor::Playback& playback;
-    std::atomic<float>& steps;
+    int editIndex = 0;
 
     int currentLane = 0;
     std::uint32_t seenVersion = 0;

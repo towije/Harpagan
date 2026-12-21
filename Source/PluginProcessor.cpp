@@ -6,13 +6,11 @@ namespace
     namespace id
     {
         const juce::ParameterID rate { "rate", 1 };
-        const juce::ParameterID steps { "steps", 1 };
         const juce::ParameterID gate { "gate", 1 };
         const juce::ParameterID swing { "swing", 1 };
         const juce::ParameterID octaves { "octaves", 1 };
         const juce::ParameterID transpose { "transpose", 1 };
-        const juce::ParameterID playOrder { "playOrder", 1 };
-        const juce::ParameterID resetOnNewNote { "resetOnNewNote", 1 };
+        const juce::ParameterID pattern { "pattern", 1 };
         const juce::ParameterID noteRelease { "noteRelease", 1 };
     }
 
@@ -34,14 +32,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout HarpaganProcessor::createLay
     using namespace juce;
     AudioProcessorValueTreeState::ParameterLayout layout;
     layout.add (std::make_unique<AudioParameterChoice> (id::rate, "Rate", rateNames, harpagan::kDefaultRateIndex));
-    layout.add (std::make_unique<AudioParameterInt> (id::steps, "Steps", 2, 32, 16));
     layout.add (std::make_unique<AudioParameterFloat> (id::gate, "Gate", NormalisableRange<float> (-100.0f, 100.0f, 1.0f), 0.0f));
     layout.add (std::make_unique<AudioParameterFloat> (id::swing, "Swing", NormalisableRange<float> (0.0f, 100.0f, 1.0f), 0.0f));
     layout.add (std::make_unique<AudioParameterInt> (id::octaves, "Octaves", 1, 5, 1));
     layout.add (std::make_unique<AudioParameterInt> (id::transpose, "Transpose", -12, 12, 0));
-    layout.add (std::make_unique<AudioParameterChoice> (id::playOrder, "Play Order",
-                                                        StringArray { "Lo-Hi", "Hi-Lo", "As Played", "Reversed" }, 0));
-    layout.add (std::make_unique<AudioParameterBool> (id::resetOnNewNote, "Reset On New Note", false));
+    layout.add (std::make_unique<AudioParameterInt> (id::pattern, "Pattern", 1, harpagan::kNumPatterns, 1));
     layout.add (std::make_unique<AudioParameterBool> (id::noteRelease, "Note Release", true));
     return layout;
 }
@@ -51,13 +46,11 @@ HarpaganProcessor::HarpaganProcessor()
       state (*this, nullptr, "Harpagan", createLayout())
 {
     params.rate = getParam<juce::AudioParameterChoice> (state, id::rate);
-    params.steps = getParam<juce::AudioParameterInt> (state, id::steps);
     params.gate = getParam<juce::AudioParameterFloat> (state, id::gate);
     params.swing = getParam<juce::AudioParameterFloat> (state, id::swing);
     params.octaves = getParam<juce::AudioParameterInt> (state, id::octaves);
     params.transpose = getParam<juce::AudioParameterInt> (state, id::transpose);
-    params.playOrder = getParam<juce::AudioParameterChoice> (state, id::playOrder);
-    params.resetOnNewNote = getParam<juce::AudioParameterBool> (state, id::resetOnNewNote);
+    params.pattern = getParam<juce::AudioParameterInt> (state, id::pattern);
     params.noteRelease = getParam<juce::AudioParameterBool> (state, id::noteRelease);
 }
 
@@ -73,13 +66,11 @@ harpagan::ArpParams HarpaganProcessor::readParams() const
 {
     harpagan::ArpParams p;
     p.rateIndex = params.rate->getIndex();
-    p.steps = params.steps->get();
     p.gate = params.gate->get();
     p.swing = params.swing->get();
     p.octaves = params.octaves->get();
     p.transpose = params.transpose->get();
-    p.playOrder = static_cast<harpagan::PlayOrder> (params.playOrder->getIndex());
-    p.resetOnNewNote = params.resetOnNewNote->get();
+    p.pattern = params.pattern->get() - 1;
     p.noteRelease = params.noteRelease->get();
     return p;
 }
@@ -124,14 +115,16 @@ void HarpaganProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
     }
 
     arp.setParams (readParams());
-    if (patternStore.tryCopyIfChanged (audioPattern, seenPatternVersion))
-        arp.setPattern (audioPattern);
+    if (bankStore.tryCopyIfChanged (audioBank, seenBankVersion))
+        arp.setBank (audioBank);
     if (info.numSamples > 0)
         arp.process (info, inEvents.data(), inEvents.size(), outEvents);
 
     // pozycja dla GUI
     playback.running.store (arp.isRunning(), std::memory_order_relaxed);
     playback.patternStep.store (arp.getPlayedPatternStep(), std::memory_order_relaxed);
+    playback.pattern.store (arp.getPlayedPattern(), std::memory_order_relaxed);
+    playback.seqSlot.store (arp.getPlayedSeqSlot(), std::memory_order_relaxed);
     for (int l = 0; l < harpagan::kNumLanes; ++l)
         playback.lanePos[std::size_t (l)].store (arp.getPlayedLanePosition (harpagan::Lane (l)), std::memory_order_relaxed);
 
@@ -147,8 +140,8 @@ void HarpaganProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
 void HarpaganProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto tree = state.copyState();
-    tree.removeChild (tree.getChildWithName (PatternStore::kTreeType), nullptr);
-    tree.appendChild (patternStore.toValueTree(), nullptr);
+    tree.removeChild (tree.getChildWithName (BankStore::kTreeType), nullptr);
+    tree.appendChild (bankStore.toValueTree(), nullptr);
     if (auto xml = tree.createXml())
         copyXmlToBinary (*xml, dest);
 }
@@ -160,11 +153,24 @@ void HarpaganProcessor::setStateInformation (const void* data, int size)
         return;
 
     auto tree = juce::ValueTree::fromXml (*xml);
-    const auto patternTree = tree.getChildWithName (PatternStore::kTreeType);
-    if (patternTree.isValid())
+
+    if (auto bankTree = tree.getChildWithName (BankStore::kTreeType); bankTree.isValid())
     {
-        patternStore.fromValueTree (patternTree);
-        tree.removeChild (patternTree, nullptr);
+        bankStore.fromValueTree (bankTree);
+        tree.removeChild (bankTree, nullptr);
+    }
+    else if (auto legacy = tree.getChildWithName (BankStore::kLegacyPatternType); legacy.isValid())
+    {
+        // stan sprzed banku: jeden pattern, a STEPS / PLAY ORDER / RESET ON NEW NOTE były parametrami hosta
+        auto migrated = legacy.createCopy();
+        for (const auto& param : tree)
+        {
+            const auto paramId = param.getProperty ("id").toString();
+            if (paramId == "steps" || paramId == "playOrder" || paramId == "resetOnNewNote")
+                migrated.setProperty (juce::Identifier (paramId), int (float (param.getProperty ("value"))), nullptr);
+        }
+        bankStore.fromValueTree (migrated);
+        tree.removeChild (legacy, nullptr);
     }
     state.replaceState (tree);
 }

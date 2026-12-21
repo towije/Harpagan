@@ -49,7 +49,7 @@ long long Arpeggiator::gridIndexAtOrBefore (double t) const noexcept
 
 double Arpeggiator::shiftOffset() noexcept
 {
-    const int v = pattern.lane (Lane::Shift).effective (Lane::Shift, laneCurrent (Lane::Shift));
+    const int v = pat().lane (Lane::Shift).effective (Lane::Shift, laneCurrent (Lane::Shift));
     return double (v) / 100.0 * rate();
 }
 
@@ -93,6 +93,11 @@ void Arpeggiator::process (const BlockInfo& info, const MidiEvent* in, std::size
     blockLength = info.numSamples;
     if (blockLength <= 0)
         return;
+
+    if (! isRunning())
+        active = bank.sequencer.on && bank.sequencer.nextUsed (0) >= 0
+                   ? bank.sequencer.slots[std::size_t (bank.sequencer.nextUsed (0))].pattern
+                   : selectedPattern();
 
     const double bpm = info.bpm > 0.0 ? info.bpm : 120.0;
     ppqPerSecond = bpm / 60.0;
@@ -220,7 +225,7 @@ void Arpeggiator::handleInput (const MidiEvent& e, double t, std::vector<MidiEve
 
         if (wasEmpty && ! releaseGrace)
             startArp (t);
-        else if (params.resetOnNewNote)
+        else if (pat().resetOnNewNote)
             resetLanes (false);
         releaseGrace = false;
     }
@@ -245,6 +250,7 @@ void Arpeggiator::handleInput (const MidiEvent& e, double t, std::vector<MidiEve
 
 void Arpeggiator::startArp (double t)
 {
+    startPatternChain();
     resetLanes (false);
     playedLanePos.fill (-1);
     playedPatternStep = -1;
@@ -276,13 +282,13 @@ void Arpeggiator::startArp (double t)
 int Arpeggiator::laneCurrent (Lane l) noexcept
 {
     const auto i = std::size_t (l);
-    lanePos[i] = laneCursor[i].current (laneStart (l), laneEnd (l), pattern.lane (l).dir);
+    lanePos[i] = laneCursor[i].current (laneStart (l), laneEnd (l), pat().lane (l).dir);
     return lanePos[i];
 }
 
 void Arpeggiator::fireStep (double t, std::vector<MidiEvent>& out)
 {
-    held.build (params.playOrder, params.octaves, expanded);
+    held.build (pat().playOrder, params.octaves, expanded);
 
     std::array<int, kNumLanes> pos {};
     for (int l = 0; l < kNumLanes; ++l)
@@ -290,14 +296,16 @@ void Arpeggiator::fireStep (double t, std::vector<MidiEvent>& out)
 
     playedLanePos = pos;
     playedPatternStep = patternStep;
+    playedPattern = active;
+    playedSeqSlot = sequencerActive() ? seqSlot : -1;
 
     auto at = [&] (Lane l) { return pos[std::size_t (l)]; };
-    auto value = [&] (Lane l) { return pattern.lane (l).effective (l, at (l)); };
-    auto active = [&] (Lane l) { return pattern.lane (l).active (at (l)); };
+    auto value = [&] (Lane l) { return pat().lane (l).effective (l, at (l)); };
+    auto active = [&] (Lane l) { return pat().lane (l).active (at (l)); };
 
     // ── wybór nut ──
     FixedVector<ListNote, 8> chosen;
-    const auto& orderLane = pattern.lane (Lane::Order);
+    const auto& orderLane = pat().lane (Lane::Order);
     const bool muted = orderLane.on && ! orderLane.enabled[std::size_t (at (Lane::Order))];
     const int m = int (expanded.size());
 
@@ -365,7 +373,7 @@ void Arpeggiator::fireStep (double t, std::vector<MidiEvent>& out)
     const int transpose = std::clamp (params.transpose, -12, 12) + value (Lane::Transp);
 
     // ACCENT: mnożnik 0..2; gdy najmocniejszy akcent przekroczyłby 127, wszystkie nuty są ściszane
-    const auto& accentLane = pattern.lane (Lane::Accent);
+    const auto& accentLane = pat().lane (Lane::Accent);
     const double accent = value (Lane::Accent) / 50.0;
     double maxAccent = 1.0;
     if (accentLane.on)
@@ -389,6 +397,7 @@ void Arpeggiator::fireStep (double t, std::vector<MidiEvent>& out)
     }
 
     advanceLanes();
+    onStepDone();
 }
 
 void Arpeggiator::advanceLanes() noexcept
@@ -397,22 +406,101 @@ void Arpeggiator::advanceLanes() noexcept
     {
         const auto lane = Lane (l);
         auto& c = laneCursor[std::size_t (l)];
-        c.advance (laneStart (lane), laneEnd (lane), pattern.lane (lane).dir);
+        c.advance (laneStart (lane), laneEnd (lane), pat().lane (lane).dir);
         lanePos[std::size_t (l)] = c.pos;
     }
 
-    if (++patternStep >= std::clamp (params.steps, 2, kMaxSteps))
-        resetLanes (true);
+}
+
+// ─── Patterny i sekwencer patternów ──────────────────────────────────────────
+
+bool Arpeggiator::sequencerActive() const noexcept
+{
+    return bank.sequencer.on && seqSlot >= 0 && bank.sequencer.slots[std::size_t (seqSlot)].used();
+}
+
+// Start arpeggia: pattern z pierwszego slotu sekwencera albo wybrany parametrem.
+void Arpeggiator::startPatternChain() noexcept
+{
+    seqStepCount = 0;
+    seqRepeat = 0;
+    seqSlot = bank.sequencer.on ? bank.sequencer.nextUsed (0) : -1;
+    active = seqSlot >= 0 ? bank.sequencer.slots[std::size_t (seqSlot)].pattern : selectedPattern();
+}
+
+void Arpeggiator::switchPattern (int index) noexcept
+{
+    active = std::clamp (index, 0, kNumPatterns - 1);
+    patternStep = 0;
+    for (auto& c : laneCursor)
+        c.reset();
+    if (pat().lane (Lane::Order).resetOnPatternReset)
+    {
+        noteCursor.reset();
+        lastPlayed.clear();
+    }
+}
+
+// Po każdym zagranym kroku: koniec patternu, zmiana slotu sekwencera, zmiana wybranego patternu.
+void Arpeggiator::onStepDone() noexcept
+{
+    const bool patternEnded = ++patternStep >= patSteps();
+    const auto& seq = bank.sequencer;
+
+    if (seq.on)
+    {
+        if (! sequencerActive())
+        {
+            // sekwencer włączony w trakcie albo bieżący slot wyczyszczony — wchodzimy z końcem patternu
+            if (patternEnded)
+            {
+                seqSlot = seq.nextUsed (seqSlot < 0 ? 0 : seqSlot);
+                seqStepCount = 0;
+                seqRepeat = 0;
+                if (seqSlot >= 0)
+                    switchPattern (seq.slots[std::size_t (seqSlot)].pattern);
+                else
+                    resetLanes (true);
+            }
+            return;
+        }
+
+        const auto& slot = seq.slots[std::size_t (seqSlot)];
+        if (++seqStepCount >= std::clamp (slot.length, 1, kMaxSlotLength))
+        {
+            seqStepCount = 0;
+            if (++seqRepeat >= std::clamp (slot.repeat, 1, kMaxSlotRepeat))
+            {
+                seqRepeat = 0;
+                seqSlot = seq.nextUsed ((seqSlot + 1) % kNumSeqSlots);
+            }
+            switchPattern (seq.slots[std::size_t (seqSlot)].pattern); // nowy slot lub powtórzenie: od kroku 1
+        }
+        else if (patternEnded)
+        {
+            resetLanes (true);
+        }
+        return;
+    }
+
+    seqSlot = -1;
+    if (patternEnded)
+    {
+        if (selectedPattern() != active)
+            switchPattern (selectedPattern()); // zmiana patternu wchodzi z końcem bieżącego
+        else
+            resetLanes (true);
+    }
 }
 
 void Arpeggiator::resetLanes (bool patternResetOnly) noexcept
 {
     patternStep = 0;
     for (int l = 0; l < kNumLanes; ++l)
-        if (! patternResetOnly || pattern.lanes[std::size_t (l)].resetOnPatternReset)
+        if (! patternResetOnly || pat().lanes[std::size_t (l)].resetOnPatternReset)
             laneCursor[std::size_t (l)].reset();
 
-    if (! patternResetOnly || pattern.lane (Lane::Order).resetOnPatternReset)
+    if (! patternResetOnly || pat().lane (Lane::Order).resetOnPatternReset)
     {
         noteCursor.reset();
         lastPlayed.clear();

@@ -75,6 +75,9 @@ struct LaneData
 struct Pattern
 {
     std::array<LaneData, kNumLanes> lanes {};
+    int steps = 16;                        // LEN: 2–32
+    PlayOrder playOrder = PlayOrder::LoHi;
+    bool resetOnNewNote = false;           // każda nowa nuta restartuje pattern
 
     Pattern() noexcept
     {
@@ -87,6 +90,50 @@ struct Pattern
 
     LaneData& lane (Lane l) noexcept { return lanes[std::size_t (l)]; }
     const LaneData& lane (Lane l) const noexcept { return lanes[std::size_t (l)]; }
+};
+
+// ─── Bank: 12 patternów i sekwencer patternów ────────────────────────────────
+
+inline constexpr int kNumPatterns = 12;
+inline constexpr int kNumSeqSlots = 16;
+inline constexpr int kEmptySlot = -1;
+
+struct SeqSlot
+{
+    int pattern = kEmptySlot; // 0..11 albo kEmptySlot (pomijany)
+    int length = 16;          // w krokach RATE: 1..128
+    int repeat = 1;           // 1..16
+
+    bool used() const noexcept { return pattern >= 0 && pattern < kNumPatterns; }
+};
+
+inline constexpr int kMaxSlotLength = 128;
+inline constexpr int kMaxSlotRepeat = 16;
+
+struct PatternSequencer
+{
+    bool on = false;
+    std::array<SeqSlot, kNumSeqSlots> slots {};
+
+    PatternSequencer() noexcept { slots[0].pattern = 0; }
+
+    // Pierwszy używany slot od `from` (włącznie), z zawijaniem; -1 gdy żaden nie jest używany.
+    int nextUsed (int from) const noexcept
+    {
+        for (int i = 0; i < kNumSeqSlots; ++i)
+        {
+            const int s = (from + i) % kNumSeqSlots;
+            if (slots[std::size_t (s)].used())
+                return s;
+        }
+        return -1;
+    }
+};
+
+struct Bank
+{
+    std::array<Pattern, kNumPatterns> patterns {};
+    PatternSequencer sequencer;
 };
 
 // Kursor przechodzący po zakresie [start, end] w zadanym kierunku.

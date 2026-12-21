@@ -12,13 +12,11 @@ namespace harpagan
 struct ArpParams
 {
     int rateIndex = kDefaultRateIndex;
-    int steps = 16;          // LEN: 2–32
+    int pattern = 0;         // grany pattern 0..11, gdy sekwencer patternów jest wyłączony
     float gate = 0.0f;       // -100..100 → długość nuty 50%..150% kroku
     float swing = 0.0f;      // 0..100   → opóźnienie co drugiego kroku 0..50% kroku
     int octaves = 1;         // 1..5
     int transpose = 0;       // -12..12 półtonów
-    PlayOrder playOrder = PlayOrder::LoHi;
-    bool resetOnNewNote = false; // każda nowa nuta restartuje pattern
     bool noteRelease = true;     // po puszczeniu klawiszy czekaj do następnego kroku z restartem
                                  // (zmiana akordu legato nie restartuje patternu)
 };
@@ -47,8 +45,11 @@ public:
     void setParams (const ArpParams& p) noexcept;
     const ArpParams& getParams() const noexcept { return params; }
 
-    void setPattern (const Pattern& p) noexcept { pattern = p; }
-    const Pattern& getPattern() const noexcept { return pattern; }
+    void setBank (const Bank& b) noexcept { bank = b; }
+    const Bank& getBank() const noexcept { return bank; }
+
+    // Skrót (testy, proste użycie): pattern 1 banku.
+    void setPattern (const Pattern& p) noexcept { bank.patterns[0] = p; }
 
     // Przetwarza jeden blok. `in` musi być posortowane po `sample`.
     // Zdarzenia nie-nutowe są przepuszczane. `out` jest dopisywane (bez czyszczenia).
@@ -61,6 +62,8 @@ public:
 
     // Pozycja ostatnio zagranego kroku (dla GUI); -1 przed pierwszym krokiem.
     int getPlayedPatternStep() const noexcept { return playedPatternStep; }
+    int getPlayedPattern() const noexcept { return playedPattern; }  // indeks patternu ostatniego kroku
+    int getPlayedSeqSlot() const noexcept { return playedSeqSlot; }  // slot sekwencera, -1 gdy nie gra
     int getPlayedLanePosition (Lane l) const noexcept { return playedLanePos[std::size_t (l)]; }
 
 private:
@@ -96,12 +99,21 @@ private:
     int toSample (double t) const noexcept;
     std::uint32_t nextRandom() noexcept;
 
-    int laneStart (Lane l) const noexcept { return pattern.lane (l).resolvedStart(); }
-    int laneEnd (Lane l) const noexcept { return pattern.lane (l).resolvedEnd (params.steps); }
+    const Pattern& pat() const noexcept { return bank.patterns[std::size_t (active)]; }
+    int patSteps() const noexcept { return std::clamp (pat().steps, 2, kMaxSteps); }
+    int laneStart (Lane l) const noexcept { return pat().lane (l).resolvedStart(); }
+    int laneEnd (Lane l) const noexcept { return pat().lane (l).resolvedEnd (patSteps()); }
+
+    int selectedPattern() const noexcept { return std::clamp (params.pattern, 0, kNumPatterns - 1); }
+    bool sequencerActive() const noexcept;
+    void startPatternChain() noexcept;
+    void switchPattern (int index) noexcept;
+    void onStepDone() noexcept;
     int laneCurrent (Lane l) noexcept;
 
     ArpParams params;
-    Pattern pattern;
+    Bank bank;
+    int active = 0;              // grany pattern
     NoteList held;
     NoteList::Expanded expanded;
     FixedVector<Sounding, 256> sounding;
@@ -132,6 +144,13 @@ private:
     std::array<int, kNumLanes> lanePos {};
     std::array<int, kNumLanes> playedLanePos { -1, -1, -1, -1, -1, -1, -1, -1 };
     int playedPatternStep = -1;
+    int playedPattern = 0;
+    int playedSeqSlot = -1;
+
+    // stan sekwencera patternów
+    int seqSlot = -1;
+    int seqStepCount = 0;
+    int seqRepeat = 0;
     Cursor noteCursor;
     std::uint32_t rng = 0x9E3779B9u;
 };
