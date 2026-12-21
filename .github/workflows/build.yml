@@ -29,7 +29,7 @@ jobs:
             cmake_args: -A x64
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -83,8 +83,9 @@ jobs:
           Copy-Item "$art/CLAP/Harpagan.clap", "LICENSE" "dist/$pkg/"
           Compress-Archive -Path "dist/$pkg" -DestinationPath "dist/$pkg.zip"
 
-      - uses: actions/upload-artifact@v4
+      # archive: false — wysyła gotowy zip bez ponownego pakowania (bez zipa w zipie)
+      - uses: actions/upload-artifact@v7
         with:
-          name: Harpagan-${{ steps.version.outputs.name }}-${{ matrix.package }}
-          path: dist/*.zip
+          path: dist/Harpagan-${{ steps.version.outputs.name }}-${{ matrix.package }}.zip
+          archive: false
           if-no-files-found: error
