@@ -8,6 +8,25 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # dla clangd w VSCodium
 
+option(HARPAGAN_BUILD_TESTS "Buduj testy silnika" ON)
+
+# ── Silnik arpeggiatora: czysty C++, bez JUCE ────────────────────────────────
+add_library(harpagan_engine STATIC
+    Source/engine/NoteList.cpp
+    Source/engine/Arpeggiator.cpp)
+target_include_directories(harpagan_engine PUBLIC Source)
+target_compile_options(harpagan_engine PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+
+if(HARPAGAN_BUILD_TESTS)
+    add_subdirectory(libs/Catch2 EXCLUDE_FROM_ALL)
+    add_executable(harpagan_tests tests/ArpeggiatorTests.cpp)
+    target_include_directories(harpagan_tests PRIVATE tests)
+    target_link_libraries(harpagan_tests PRIVATE harpagan_engine Catch2::Catch2WithMain)
+    enable_testing()
+    add_test(NAME harpagan_tests COMMAND harpagan_tests)
+endif()
+
+# ── Wtyczka ───────────────────────────────────────────────────────────────────
 add_subdirectory(libs/JUCE)
 add_subdirectory(libs/clap-juce-extensions EXCLUDE_FROM_ALL)
 
@@ -31,8 +50,7 @@ clap_juce_extensions_plugin(TARGET Harpagan
     CLAP_FEATURES note-effect utility)
 
 target_sources(Harpagan PRIVATE
-    Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginProcessor.cpp)
 
 target_compile_definitions(Harpagan PUBLIC
     JUCE_WEB_BROWSER=0
@@ -41,6 +59,7 @@ target_compile_definitions(Harpagan PUBLIC
 
 target_link_libraries(Harpagan
     PRIVATE
+        harpagan_engine
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags

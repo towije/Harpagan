@@ -14,6 +14,20 @@ Arpeggiator MIDI dla REAPER, wzorowany na fragmencie funkcjonalności Kirnu Crea
 - Materiały Kirnu (PDF manuala, zrzuty ekranu) i wytyczne `harpagan_project.md` zostają lokalnie, poza repo.
 - Manual Harpagana piszemy w trakcie pracy.
 
+## Założenia silnika (do weryfikacji z Cream DEMO)
+
+- Siatka kroków przyczepiona do początku projektu (PPQ 0); swing opóźnia nieparzyste kroki siatki.
+- Transport stoi → zegar wewnętrzny w tempie projektu, start natychmiast po pierwszym klawiszu.
+- Akord do 30 ms (max ½ kroku) po kroku siatki startuje od razu; później — czeka na następny krok.
+- Wszystkie nuty z tej samej próbki są zbierane przed odpaleniem kroku (akord z itemu MIDI startuje kompletny).
+- Indeks listy nut zeruje się po puszczeniu wszystkich klawiszy; przy zmianie akordu bez puszczania pozycja jest zachowana.
+- Reset on new note: każda nowa nuta restartuje pattern i listę nut.
+- Reset notes on pattern end (odpowiednik „Reset on ptn reset” na zakładce ORDER): po LEN krokach lista nut od początku.
+- GATE −100..100 → długość nuty 50–150% kroku; SWING 0..100 → opóźnienie 0–50% kroku.
+- Oktawy w górę; Hi-Lo i Reversed to odwrócone Lo-Hi i As Played (razem z oktawami).
+- Velocity = velocity nuty wejściowej; kanał = kanał nuty wejściowej.
+- Skok/pętla transportu i stop → natychmiastowe note-off dla granych nut. CC 120/123 czyści też trzymane nuty.
+
 ## Etapy
 
 1. **Szkielet** — pusta wtyczka przepuszczająca MIDI, ładuje się w REAPER (CLAP i VST3), pluginval.
@@ -33,7 +47,8 @@ Arpeggiator MIDI dla REAPER, wzorowany na fragmencie funkcjonalności Kirnu Crea
 ```sh
 git submodule update --init --recursive
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build --target Harpagan_VST3 Harpagan_CLAP
+cmake --build build --target Harpagan_VST3 Harpagan_CLAP harpagan_tests
+./build/harpagan_tests
 ```
 
 Wtyczki są kopiowane do `~/Library/Audio/Plug-Ins/{VST3,CLAP}`.

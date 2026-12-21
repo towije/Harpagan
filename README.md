@@ -3,7 +3,7 @@
 Arpeggiator MIDI z sekwencerem kroków, przeznaczony dla REAPER.
 Formaty: **CLAP** i **VST3** (macOS).
 
-> Status: wczesny etap prac — wtyczka na razie przepuszcza MIDI bez zmian.
+> Status: wczesny etap prac — działa podstawowe arpeggio (bez ścieżek kroków i GUI).
 
 ## Funkcje (planowane)
 

@@ -1,9 +1,9 @@
 #pragma once
 
+#include "engine/Arpeggiator.h"
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
-// Etap 1: szkielet. Przepuszcza MIDI bez zmian — sprawdzamy ładowanie w REAPER
-// i przepływ nut przez wtyczkę. Silnik arpeggiatora dojdzie w Source/engine/.
 class HarpaganProcessor final : public juce::AudioProcessor
 {
 public:
@@ -32,9 +32,34 @@ public:
     const juce::String getProgramName (int) override { return {}; }
     void changeProgramName (int, const juce::String&) override {}
 
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
 
 private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    harpagan::ArpParams readParams() const;
+
+    juce::AudioProcessorValueTreeState state;
+
+    struct Params
+    {
+        juce::AudioParameterChoice* rate {};
+        juce::AudioParameterInt* steps {};
+        juce::AudioParameterFloat* gate {};
+        juce::AudioParameterFloat* swing {};
+        juce::AudioParameterInt* octaves {};
+        juce::AudioParameterInt* transpose {};
+        juce::AudioParameterChoice* playOrder {};
+        juce::AudioParameterBool* resetOnNewNote {};
+        juce::AudioParameterBool* resetNotesOnPatternEnd {};
+    } params;
+
+    harpagan::Arpeggiator arp;
+    std::vector<harpagan::MidiEvent> inEvents, outEvents;
+    juce::MidiBuffer outBuffer;
+    bool resetPending = true;
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HarpaganProcessor)
 };
