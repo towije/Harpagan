@@ -3,9 +3,9 @@
 Arpeggiator MIDI z sekwencerem kroków, przeznaczony dla REAPER.
 Formaty: **CLAP** i **VST3** (macOS).
 
-> Status: wczesny etap prac — działa podstawowe arpeggio (bez ścieżek kroków i GUI).
+> Status: wersja v1. Instrukcja: [manual/README.md](manual/README.md).
 
-## Funkcje (planowane)
+## Funkcje
 
 - Arpeggio z trzymanych nut i ich oktaw, zsynchronizowane z tempem projektu
 - Wzór od 2 do 32 kroków, prędkość (RATE), gate, swing, oktawy, transpozycja
