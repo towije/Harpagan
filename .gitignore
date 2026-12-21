@@ -1,0 +1,18 @@
+# build
+build/
+cmake-build-*/
+.cache/
+compile_commands.json
+
+# macOS / IDE
+.DS_Store
+.vscode/
+*.xcuserstate
+
+# Materiały referencyjne Kirnu Cream (cudze prawa autorskie — nie publikujemy)
+kinrnu-cream.pdf
+main_control.png
+pattern.png
+SEQ.png
+other.png
+harpagan_project.md
