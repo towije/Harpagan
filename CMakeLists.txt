@@ -9,13 +9,21 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # dla clangd w VSCodium
 
 option(HARPAGAN_BUILD_TESTS "Buduj testy silnika" ON)
+option(HARPAGAN_COPY_PLUGIN "Kopiuj wtyczkę do systemowych katalogów Plug-Ins po buildzie" ON)
+
+# Windows: statyczny runtime MSVC, żeby wtyczka nie wymagała VC++ Redistributable
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # ── Silnik arpeggiatora: czysty C++, bez JUCE ────────────────────────────────
 add_library(harpagan_engine STATIC
     Source/engine/NoteList.cpp
     Source/engine/Arpeggiator.cpp)
 target_include_directories(harpagan_engine PUBLIC Source)
-target_compile_options(harpagan_engine PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+if(MSVC)
+    target_compile_options(harpagan_engine PRIVATE /W4)
+else()
+    target_compile_options(harpagan_engine PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+endif()
 
 if(HARPAGAN_BUILD_TESTS)
     add_subdirectory(libs/Catch2 EXCLUDE_FROM_ALL)
@@ -43,7 +51,7 @@ juce_add_plugin(Harpagan
     IS_MIDI_EFFECT TRUE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     VST3_CATEGORIES Fx
-    COPY_PLUGIN_AFTER_BUILD TRUE)   # instaluje do ~/Library/Audio/Plug-Ins/{VST3,CLAP}
+    COPY_PLUGIN_AFTER_BUILD ${HARPAGAN_COPY_PLUGIN})   # instaluje do ~/Library/Audio/Plug-Ins/{VST3,CLAP}
 
 clap_juce_extensions_plugin(TARGET Harpagan
     CLAP_ID "com.twj.harpagan"

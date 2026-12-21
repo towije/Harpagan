@@ -1,0 +1,90 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS universal
+            os: macos-latest
+            package: macOS-universal
+            cmake_args: -DCMAKE_OSX_ARCHITECTURES=arm64;x86_64
+          - name: Windows x64
+            os: windows-latest
+            package: Windows-x64
+            cmake_args: -A x64
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure
+        shell: bash
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DHARPAGAN_COPY_PLUGIN=OFF
+          "${{ matrix.cmake_args }}"
+
+      - name: Build plugin
+        run: cmake --build build --config Release --target Harpagan_VST3 Harpagan_CLAP --parallel
+
+      - name: Build and run tests
+        run: |
+          cmake --build build --config Release --target harpagan_tests --parallel
+          ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ART=build/Harpagan_artefacts/Release
+          PKG=Harpagan-${{ steps.version.outputs.name }}-${{ matrix.package }}
+          mkdir -p "dist/$PKG"
+          cp -R "$ART/VST3/Harpagan.vst3" "$ART/CLAP/Harpagan.clap" LICENSE "dist/$PKG/"
+          # podpis ad-hoc (bez notaryzacji) — wymagany do załadowania na Apple Silicon
+          codesign --force --deep --sign - "dist/$PKG/Harpagan.vst3" "dist/$PKG/Harpagan.clap"
+          lipo -info "dist/$PKG/Harpagan.vst3/Contents/MacOS/Harpagan"
+          # ditto zachowuje uprawnienia i strukturę bundli (upload-artifact by je zgubił)
+          cd dist && ditto -c -k --keepParent "$PKG" "$PKG.zip"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $art = "build/Harpagan_artefacts/Release"
+          $pkg = "Harpagan-${{ steps.version.outputs.name }}-${{ matrix.package }}"
+          New-Item -ItemType Directory -Force -Path "dist/$pkg" | Out-Null
+          Copy-Item -Recurse "$art/VST3/Harpagan.vst3" "dist/$pkg/"
+          Copy-Item "$art/CLAP/Harpagan.clap", "LICENSE" "dist/$pkg/"
+          Compress-Archive -Path "dist/$pkg" -DestinationPath "dist/$pkg.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Harpagan-${{ steps.version.outputs.name }}-${{ matrix.package }}
+          path: dist/*.zip
+          if-no-files-found: error
