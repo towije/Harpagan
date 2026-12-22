@@ -77,8 +77,8 @@ HarpaganEditor::HarpaganEditor (HarpaganProcessor& p)
         b->setColour (juce::TextButton::textColourOffId, colours::text);
         addAndMakeVisible (b);
     }
-    undoButton.setTooltip ("Cofnij (Cmd+Z)");
-    redoButton.setTooltip ("Ponów (Shift+Cmd+Z)");
+    undoButton.setTooltip ("Undo (Cmd+Z)");
+    redoButton.setTooltip ("Redo (Shift+Cmd+Z)");
     undoButton.onClick = [this] { undoRedo (false); };
     redoButton.onClick = [this] { undoRedo (true); };
     setWantsKeyboardFocus (true);

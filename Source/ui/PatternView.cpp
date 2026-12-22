@@ -612,12 +612,12 @@ PatternView::PatternView (BankStore& s, const HarpaganProcessor::Playback& pb)
     pasteButton.onClick = [this] { pasteSteps(); };
     clearButton.onClick = [this] { clearSteps(); };
 
-    drawButton.setTooltip ("Draw (D): rysowanie; Shift = drobna zmiana, Alt = kopiowanie kroku");
-    selectButton.setTooltip ("Select (S): zaznaczanie zakresu kroków");
-    randButton.setTooltip ("Losowe wartości w zaznaczeniu albo w całym patternie (R)");
-    copyButton.setTooltip ("Kopiuj kroki (Cmd+C)");
-    pasteButton.setTooltip ("Wklej kroki do tej samej ścieżki (Cmd+V)");
-    clearButton.setTooltip ("Wartości domyślne (Delete)");
+    drawButton.setTooltip ("Draw (D): draw values; Shift = fine adjustment, Alt = copy step");
+    selectButton.setTooltip ("Select (S): select a range of steps");
+    randButton.setTooltip ("Randomize the selection or the whole pattern (R)");
+    copyButton.setTooltip ("Copy steps (Cmd+C)");
+    pasteButton.setTooltip ("Paste steps into the same lane (Cmd+V)");
+    clearButton.setTooltip ("Reset to default values (Delete)");
 
     for (auto* b : { &drawButton, &selectButton, &randButton, &copyButton, &pasteButton, &clearButton })
         addAndMakeVisible (b);
