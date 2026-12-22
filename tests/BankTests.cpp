@@ -73,6 +73,49 @@ TEST_CASE ("Zmiana PATTERN w trakcie grania wchodzi z końcem bieżącego patter
     CHECK (t.step == V { 1, 2, 3, 4, 1, 2, 3 });
 }
 
+TEST_CASE ("Zmiana PATTERN dokładnie na linii patternu wchodzi od razu")
+{
+    auto bank = makeBank();
+    bank.patterns[0].steps = 4;
+    auto t = run (bank, {}, 7, [] (int i, ArpParams& p) { if (i == 4) p.pattern = 1; });
+    CHECK (t.pattern == V { 1, 1, 1, 1, 2, 2, 2 });
+    CHECK (t.step == V { 1, 2, 3, 4, 1, 2, 3 });
+}
+
+TEST_CASE ("Zmiana PATTERN po zagraniu kroku 1 czeka na koniec patternu")
+{
+    auto bank = makeBank();
+    bank.patterns[0].steps = 4;
+    auto t = run (bank, {}, 9, [] (int i, ArpParams& p) { if (i == 5) p.pattern = 1; });
+    CHECK (t.pattern == V { 1, 1, 1, 1, 1, 1, 1, 1, 2 });
+}
+
+TEST_CASE ("Zmiana PATTERN między ostatnim krokiem a linią: liczy się ostatni wybór")
+{
+    auto bank = makeBank();
+    bank.patterns[0].steps = 4;
+    Arpeggiator arp;
+    arp.setBank (bank);
+    ArpParams p;
+    std::vector<AbsEvent> events;
+    std::vector<MidiEvent> out;
+    const int block = 500; // 12 bloków na krok; linia patternu w bloku 48
+    for (int i = 0; i < 60; ++i)
+    {
+        if (i == 40) p.pattern = 1;
+        if (i == 47) p.pattern = 2;
+        arp.setParams (p);
+        MidiEvent in[] = { MidiEvent::noteOn (0, 0, C, 100) };
+        out.clear();
+        arp.process ({ 48000.0, block, 120.0, true, i * block / 24000.0 }, in, i == 0 ? 1 : 0, out);
+        for (auto& e : out)
+            events.push_back ({ (long long) i * block + e.sample, e });
+    }
+    auto notes = toNotes (events);
+    CHECK (pitches (notes) == V { C, C, C, C, C + 2 });
+    CHECK (onsets (notes) == std::vector<long long> { 0, kStep, 2 * kStep, 3 * kStep, 4 * kStep });
+}
+
 TEST_CASE ("Ustawienia patternu: każdy pattern ma własną długość")
 {
     auto bank = makeBank();

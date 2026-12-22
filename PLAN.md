@@ -52,7 +52,7 @@ Arpeggiator MIDI dla REAPER, wzorowany na fragmencie funkcjonalności Kirnu Crea
 - 12 patternów. Ustawienia patternu: ścieżki, STEPS, PLAY ORDER, RESET ON NEW NOTE.
   Globalne (parametry hosta): RATE, GATE, SWING, OCTAVES, TRANSPOSE, NOTE RELEASE, PATTERN.
 - PATTERN (1–12) wybiera grany pattern, gdy sekwencer jest wyłączony; zmiana w trakcie grania wchodzi
-  z końcem bieżącego patternu, gdy arp stoi — od razu.
+  z końcem bieżącego patternu (wybór otwarty aż do kroku 1 następnego przebiegu), gdy arp stoi — od razu.
 - Edytowany pattern niezależny od granego; kliknięcie patternu = edycja + ustawienie PATTERN.
 - Sekwencer: 16 slotów (pattern lub „–” = pusty, pomijany; length w krokach RATE 1–128; repeat 1–16).
   Każdy slot i każde powtórzenie startuje pattern od kroku 1; slot dłuższy niż pattern zapętla pattern.

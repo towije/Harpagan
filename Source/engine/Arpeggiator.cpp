@@ -98,6 +98,8 @@ void Arpeggiator::process (const BlockInfo& info, const MidiEvent* in, std::size
         active = bank.sequencer.on && bank.sequencer.nextUsed (0) >= 0
                    ? bank.sequencer.slots[std::size_t (bank.sequencer.nextUsed (0))].pattern
                    : selectedPattern();
+    else if (awaitingFirstStep && ! bank.sequencer.on && selectedPattern() != active)
+        switchPattern (selectedPattern()); // zmiana między ostatnim krokiem a linią: gra już nowy pattern
 
     const double bpm = info.bpm > 0.0 ? info.bpm : 120.0;
     ppqPerSecond = bpm / 60.0;
@@ -294,6 +296,7 @@ void Arpeggiator::fireStep (double t, std::vector<MidiEvent>& out)
     for (int l = 0; l < kNumLanes; ++l)
         pos[std::size_t (l)] = laneCurrent (Lane (l));
 
+    awaitingFirstStep = false;
     playedLanePos = pos;
     playedPatternStep = patternStep;
     playedPattern = active;
@@ -426,6 +429,7 @@ void Arpeggiator::startPatternChain() noexcept
     seqRepeat = 0;
     seqSlot = bank.sequencer.on ? bank.sequencer.nextUsed (0) : -1;
     active = seqSlot >= 0 ? bank.sequencer.slots[std::size_t (seqSlot)].pattern : selectedPattern();
+    awaitingFirstStep = seqSlot < 0;
 }
 
 void Arpeggiator::switchPattern (int index) noexcept
@@ -490,6 +494,7 @@ void Arpeggiator::onStepDone() noexcept
             switchPattern (selectedPattern()); // zmiana patternu wchodzi z końcem bieżącego
         else
             resetLanes (true);
+        awaitingFirstStep = true; // do kroku 1 wybór można jeszcze zmienić (patrz process)
     }
 }
 
@@ -540,6 +545,7 @@ void Arpeggiator::reset (std::vector<MidiEvent>& out, int sample)
     flushSounding (out, sample);
     held.clear();
     releaseGrace = false;
+    awaitingFirstStep = false;
     resetLanes (false);
     haveNextK = false;
     lastFire = kNone;

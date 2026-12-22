@@ -140,6 +140,7 @@ private:
 
     // stan patternu
     int patternStep = 0;
+    bool awaitingFirstStep = false; // krok 1 jeszcze nie zagrał — zmiana parametru PATTERN wchodzi od razu
     std::array<Cursor, kNumLanes> laneCursor {};
     std::array<int, kNumLanes> lanePos {};
     std::array<int, kNumLanes> playedLanePos { -1, -1, -1, -1, -1, -1, -1, -1 };

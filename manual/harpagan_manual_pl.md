@@ -79,7 +79,8 @@ patternów jest wyłączony.
   ze wszystkimi ścieżkami między slotami).
 
 Zmiana patternu w trakcie grania wchodzi z końcem bieżącego patternu, żeby nie zgubić rytmu. Gdy
-arpeggio stoi — od razu.
+arpeggio stoi — od razu. Liczy się wybór w chwili, gdy ma zabrzmieć krok 1, więc punkt obwiedni PATTERN
+można postawić dokładnie na linii zmiany frazy; zmiana spóźniona czeka na koniec kolejnego przebiegu patternu.
 
 ### Ustawienia patternu
 

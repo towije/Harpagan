@@ -79,7 +79,8 @@ sequencer is off.
   with all its lanes between slots).
 
 A pattern change during playback takes effect at the end of the current pattern, so the rhythm is not lost.
-When the arpeggio is stopped — immediately.
+When the arpeggio is stopped — immediately. What counts is the selection at the moment step 1 is due, so a PATTERN
+envelope point can sit exactly on the phrase line; a later change waits until the pattern has played through again.
 
 ### Pattern settings
 
