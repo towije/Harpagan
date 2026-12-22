@@ -216,11 +216,11 @@ void HarpaganEditor::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
     g.drawText ("HARPAGAN", juce::Rectangle<int> (16, 12, 200, 30), juce::Justification::centredLeft);
 
-    // wersja: sam numer główny, np. „v1”
+    // wersja: numer główny i poboczny, np. „v1.2”
     const auto titleWidth = juce::GlyphArrangement::getStringWidthInt (juce::FontOptions (20.0f, juce::Font::bold), "HARPAGAN");
     g.setColour (colours::textDim);
     g.setFont (juce::FontOptions (13.0f));
-    g.drawText ("v" + juce::String (JucePlugin_VersionString).upToFirstOccurrenceOf (".", false, false),
+    g.drawText ("v" + juce::String (JucePlugin_VersionString).upToLastOccurrenceOf (".", false, false),
                 juce::Rectangle<int> (16 + titleWidth + 6, 17, 60, 24), juce::Justification::centredLeft);
 
     if (logo != nullptr)

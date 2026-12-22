@@ -58,6 +58,10 @@ public:
     {
         juce::TextButton::paintButton (g, highlighted, down);
 
+        // obwódka: widać, do której zakładki należą kropki
+        g.setColour (getToggleState() ? colours::accent : colours::textDim.withAlpha (0.45f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 6.0f, 1.0f);
+
         const auto p = owner.pattern();
         const auto l = Lane (index);
         const auto& lane = p.lane (l);

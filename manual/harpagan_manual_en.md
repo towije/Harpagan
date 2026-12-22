@@ -1,4 +1,4 @@
-# Harpagan v1 — manual
+# Harpagan v1.2 — manual
 
 **English** | [Polski](harpagan_manual_pl.md)
 

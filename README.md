@@ -5,7 +5,7 @@
 A MIDI arpeggiator with a step sequencer, made for REAPER.
 Formats: **CLAP** and **VST3** (macOS).
 
-> Status: version v1. Manual: [manual/harpagan_manual_en.md](manual/harpagan_manual_en.md)
+> Status: version v1.2. Manual: [manual/harpagan_manual_en.md](manual/harpagan_manual_en.md)
 > ([Polski](manual/harpagan_manual_pl.md)).
 
 ## Features
